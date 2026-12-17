@@ -1,0 +1,39 @@
+[package]
+name = "roay-music"
+version = "1.0.0"
+description = "RoayMusic local music player"
+edition = "2021"
+default-run = "roay-music"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "protocol-asset", "image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rodio = { version = "0.20.1", default-features = false, features = ["symphonia-all", "symphonia-alac"] }
+symphonia = { version = "0.5.4", features = ["all"] }
+ruopus = "0.1.2"
+lofty = "0.22"
+walkdir = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+sha2 = "0.10"
+encoding_rs = "0.8"
+anyhow = "1"
+tempfile = "3"
+realfft = "3.5"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Devices_FunctionDiscovery", "Win32_Media_Audio", "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia", "Win32_Security", "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_Variant",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"
+] }
+souvlaki = "0.8.3"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

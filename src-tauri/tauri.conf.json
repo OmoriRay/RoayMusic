@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RoayMusic",
+  "version": "1.0.0",
+  "identifier": "com.roaymusic.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{
+      "label": "main",
+      "title": "RoayMusic",
+      "width": 1152,
+      "height": 764,
+      "minWidth": 480,
+      "minHeight": 560,
+      "center": true,
+      "decorations": false,
+      "visible": false,
+      "shadow": true,
+      "backgroundColor": "#101527",
+      "dragDropEnabled": true
+    }],
+    "security": {
+      "assetProtocol": { "enable": true, "scope": ["$APPCACHE/covers/**", "$APPCACHE/analysis/**"] },
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost https://asset.localhost data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"]
+  }
+}

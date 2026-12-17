@@ -1,0 +1,252 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
+import { emit } from '@tauri-apps/api/event'
+
+function setup(t) {
+  // Resolve the extensionless Vite import when running store.ts directly in Node.
+  const hooks = registerHooks({
+    resolve(id, context, next) { return next(id === './model' ? './model.ts' : id, context) }
+  })
+  globalThis.window = { crypto, setTimeout: () => 0 }
+  t.after(() => { hooks.deregister(); delete globalThis.window })
+  mockWindows('main')
+}
+
+test('folder switches stop playback, prune the queue and restore cached favorites after restart', async t => {
+  setup(t)
+  const a = 'D:/A/song', b = 'D:/B/song', c = 'D:/B/other'
+  const tracks = [a,b,c].map(path => ({path,duration:10000}))
+  let library = { folders:['D:/A','D:/B'], files:[], tracks, excluded:[] }
+  let session = { last:a, favorites:[b,a] }
+  const commands = []
+  let scan
+  mockIPC((name, args) => {
+    if (name === 'load') return args.library ? library : session
+    if (name === 'control') commands.push(args.command)
+    if (name === 'modification_times') return [{[a]:2,[b]:1,[c]:3},[]]
+    if (name === 'save_details') return {track:{path:args.path,title:'Edited',cover:'new.jpg'},warnings:[]}
+    if (name === 'save') {
+      if (args.library) library = structuredClone(args.data)
+      else session = structuredClone(args.data)
+    }
+    if (name === 'scan') {
+      scan = args
+      return { folders:args.paths, files:[], tracks:tracks.slice(1), warnings:[], failed:[] }
+    }
+  }, {shouldMockEvents:true})
+  const store = await import('../src/store.ts')
+  await store.boot()
+  assert.equal(store.pane.get(), false)
+  assert.equal(store.session.get().likedOnly, false)
+  assert.equal(store.position.get(), 0)
+  assert.equal(store.session.get().sortBy, 'title')
+  assert.equal(store.session.get().sortDir, 'asc')
+  store.mute()
+  store.volume(.35)
+  assert.equal(store.session.get().muted, false)
+  assert.equal(store.session.get().volume, .35)
+  assert.equal(store.session.get().lyricBlurRange, 28)
+  assert.equal(store.session.get().toolsDir, null)
+  assert.equal(store.session.get().aucdEnabled, true)
+  store.patch({toolsDir:'D:/Tools',aucdEnabled:false})
+  store.play(a, tracks)
+  await emit('playback', {path:a, playing:true, position:500, ended:false})
+  store.enqueue(a)
+  store.setFolderEnabled('D:/A', false)
+  assert.equal(commands.at(-1).type, 'Stop')
+  assert.equal(store.playing.get(), false)
+  assert.equal(store.position.get(), 0)
+  assert.equal(store.session.get().last, b)
+  assert.equal(store.session.get().position, 0)
+  store.transport('next')
+  assert.equal(commands.at(-1).value.track.path, c)
+  await emit('playback', {path:c, playing:true, position:0, ended:false})
+  store.transport('next')
+  assert.equal(commands.at(-1).value.track.path, b)
+  await store.scan()
+  assert.deepEqual(scan, {paths:['D:/B'], disabled:['D:/A']})
+  await new Promise(resolve => setImmediate(resolve))
+  const restart = await import('../src/store.ts?restart')
+  await restart.boot()
+  assert.equal(restart.session.get().toolsDir, 'D:/Tools')
+  assert.equal(restart.session.get().aucdEnabled, false)
+  assert.deepEqual(restart.library.get().tracks, tracks.slice(1))
+  restart.setFolderEnabled('D:/B', false)
+  assert.equal(restart.session.get().last, null)
+  assert.deepEqual(restart.library.get().tracks, [])
+  restart.setFolderEnabled('D:/A', true)
+  assert.deepEqual(restart.library.get().tracks, [tracks[0]])
+  assert.deepEqual(restart.session.get().favorites, [b,a])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(library.folders.map(f => f.enabled), [true,false])
+  const before = commands.length
+  await restart.saveTrack(a,{})
+  assert.deepEqual(restart.library.get().tracks,[{path:a,title:'Edited',cover:'new.jpg'}])
+  assert.equal(restart.lyricRevision.get(),1)
+  assert.equal(commands.length,before)
+  assert.deepEqual(library.tracks.slice(1),tracks.slice(1))
+  assert.equal(library.tracks[0].title,'Edited')
+  restart.setFolderEnabled('D:/B', true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(restart.library.get().tracks,library.tracks)
+  restart.patch({sortBy:'modified',sortDir:'desc'})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(restart.library.get().tracks.map(t => t.path), [c,a,b])
+  assert.equal(session.sortBy, 'modified')
+  assert.equal(session.sortDir, 'desc')
+  assert.equal(session.volume, .35)
+  const visible = restart.library.get().tracks.filter(t => t.path !== a)
+  restart.play(c, visible)
+  await emit('playback', {path:c, playing:true, position:0, ended:false})
+  restart.transport('next')
+  assert.equal(commands.at(-1).value.track.path, b)
+})
+
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const songs = ['a','b'].map(path => ({path,duration:60000}))
+const lib = { folders:[], files:['a','b'], tracks:songs, excluded:[] }
+
+test('restore, idle events, resume, throttled progress, seek, pause and end', async t => {
+  setup(t)
+  let now = 0
+  t.mock.method(performance,'now',() => now)
+  const commands = [], saves = []
+  mockIPC((name, args) => {
+    if (name === 'load') return args.library ? lib : {last:'a',position:12345,pane:true,likedOnly:true}
+    if (name === 'control') commands.push(args.command)
+    if (name === 'save') saves.push(args.data)
+  }, {shouldMockEvents:true})
+  const s = await import('../src/store.ts?playback')
+  await s.boot()
+  assert.equal(s.pane.get(),true)
+  assert.equal(s.session.get().likedOnly,true)
+  assert.equal(s.position.get(),12345)
+  const event = async (position,fields={}) => {
+    await emit('playback',{path:'a',playing:true,position,ended:false,...fields})
+    await tick()
+  }
+  await event(0,{path:null,playing:false})
+  s.transport('toggle')
+  assert.deepEqual(commands.at(-1).value,{track:songs[0],at:12345,paused:false})
+  await event(12345)
+  now = 1950
+  await event(14295)
+  assert.equal(saves.length,1)
+  now = 2000
+  await event(14345)
+  assert.equal(saves.at(-1).position,14345)
+  s.seek(35000)
+  assert.deepEqual(commands.at(-1),{type:'Seek',value:35000})
+  await event(35000,{seeked:true})
+  assert.equal(saves.at(-1).position,35000)
+  await event(35123,{playing:false})
+  assert.equal(saves.at(-1).position,35123)
+  await event(60000,{playing:false,ended:true})
+  assert.equal(saves.at(-1).position,0)
+  assert.equal(commands.at(-1).value.at,0)
+  await event(0,{path:'b'})
+  assert.equal(saves.at(-1).last,'b')
+  assert.equal(saves.at(-1).position,0)
+})
+
+for (const close of [true,false]) {
+  test((close ? 'window close' : 'tray quit') + ' waits for final durable session save', async t => {
+    setup(t)
+    const calls = []
+    let release, saved
+    mockIPC((name,args) => {
+      if (name === 'load') return args.library ? lib : {last:close?'a':'gone',position:99999,tray:!close}
+      if (name === 'pause_snapshot') {
+        calls.push(name)
+        return close ? ['b',4567] : null
+      }
+      if (name === 'save') {
+        calls.push(name)
+        saved = args.data
+        return new Promise(resolve => { release = resolve })
+      }
+      if (name === 'quit') calls.push(name)
+    },{shouldMockEvents:true})
+    const s = await import('../src/store.ts?close='+close)
+    await s.boot()
+    assert.equal(s.position.get(),close ? 60000 : 0)
+    s.pane.set(true)
+    s.patch({likedOnly:true})
+    if (close) await emit('tauri://close-requested')
+    else await emit('transport','quit')
+    await tick()
+    assert.deepEqual(calls,['pause_snapshot','save'])
+    assert.equal(saved.position,close ? 4567 : 0)
+    assert.equal(saved.last,close ? 'b' : 'a')
+    assert.equal(saved.pane,true)
+    assert.equal(saved.likedOnly,true)
+    release()
+    await tick()
+    assert.deepEqual(calls,['pause_snapshot','save','quit'])
+  })
+}
+
+test('failed final save reveals the window and allows retry without losing progress', async t => {
+  setup(t)
+  const calls = []
+  let fail = true
+  mockIPC((name,args) => {
+    if (name === 'load') return args.library ? lib : {last:'a',position:1234}
+    if (name === 'pause_snapshot') return null
+    if (name === 'save') {
+      assert.equal(args.data.position,1234)
+      if (fail) throw new Error('disk full')
+    }
+    if (name === 'quit' || name === 'ready') calls.push(name)
+  },{shouldMockEvents:true})
+  const s = await import('../src/store.ts?retry')
+  await s.boot()
+  s.transport('quit')
+  await tick()
+  assert.deepEqual(calls,['ready'])
+  assert.match(s.message.get(),/disk full/)
+  fail = false
+  s.transport('quit')
+  await tick()
+  assert.deepEqual(calls,['ready','quit'])
+})
+
+test('live output routing and recording use restored settings and preserve playback', async t => {
+  setup(t)
+  const commands = [], registrations = []
+  mockIPC((name,args) => {
+    if (name==='load') return args.library ? lib : {
+      last:'a', position:3210, outputMode:'exclusive', outputDevice:'endpoint', captureMediaKeys:false,
+      hotkeys:{toggle:'Win+F8'}
+    }
+    if (name==='control') commands.push(args.command)
+    if (name==='configure_hotkeys') {
+      registrations.push(args.config)
+      return {toggle:{ok:false,message:'occupied'}}
+    }
+  }, {shouldMockEvents:true})
+  const s = await import('../src/store.ts?output')
+  await s.boot()
+  assert.deepEqual(commands.at(-1),{type:'SetOutput',value:{mode:'exclusive',device:'endpoint',plugin:''}})
+  assert.equal(registrations.at(-1).captureMediaKeys,false)
+  assert.equal(registrations.at(-1).hotkeys.toggle,'Win+F8')
+  assert.equal(s.hotkeyStatus.get().toggle.message,'occupied')
+  s.record('mute')
+  assert.equal(registrations.at(-1).recording,true)
+  await emit('recorded-key','MediaStop')
+  assert.equal(registrations.at(-1).recording,false)
+  assert.equal(s.session.get().hotkeys.mute,'MediaStop')
+  await emit('transport','mute')
+  assert.equal(s.session.get().muted,true)
+  await emit('transport','volUp')
+  assert.equal(s.session.get().muted,false)
+  assert.equal(Math.round(s.session.get().volume*100),85)
+  s.patch({outputMode:'plugin',outputPlugin:'test.dll',outputDevice:''})
+  assert.deepEqual(commands.at(-1),{type:'SetOutput',value:{mode:'plugin',device:'',plugin:'test.dll'}})
+  const status = {mode:'shared',rate:48000,bits:32,device:'DAC',bitPerfect:false,fallbackReason:'plugin failed'}
+  await emit('output-status',status)
+  assert.deepEqual(s.outputStatus.get(),status)
+  assert.equal(s.position.get(),3210)
+})
