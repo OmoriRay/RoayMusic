@@ -447,9 +447,6 @@ button[aria-checked=true] i{transform:translateX(17px)}
 .output-live small{margin-top:4px}
 :is(.output-settings,.key-settings) .hint{color:var(--danger);line-height:1.5}
 .key-row{min-height:41px}
-.key-row .key-alias{margin:0 0 0 auto;width:175px;min-width:0;min-height:26px;padding:0 10px;font-size:12px}
-.key-row .keycap{max-width:55%;overflow-wrap:anywhere}
-.key-settings .text-action{flex:none}
 .key-row .tool,.output-settings .tool{flex:none;width:27px;height:27px}
 .keycap{margin-left:auto;background:var(--well);border:1px solid var(--line);border-radius:10px;padding:5px 10px;min-width:72px;flex:none;font-size:12px}
 .keycap[aria-pressed=true],.output-menu button[aria-pressed=true]{background:var(--strong);color:var(--accent)}

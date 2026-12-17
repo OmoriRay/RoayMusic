@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNod
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
-import { actions, isMediaKey, shortcut, shortcutLabel, type Action, type OutputMode, type OutputStatus, scanPaths, type Track } from './model'
+import { actions, initial, shortcut, shortcutLabel, type Action, type OutputMode, type OutputStatus, scanPaths, type Track } from './model'
 import { Player, Lyrics } from './Player'
 import { Library } from './Library'
 import { Tool, Icon, Modal } from './ui'
-import { record, recording, hotkeyStatus, editingAlias, saveAlias, resetHotkeys, bindKey, outputStatus, boot, message, library, win, session, patch, pick, scan, removeRoot, setFolderEnabled, notify, pane, dragging, scanning, transport, mute, volume } from './store'
+import { record, recording, hotkeyStatus, bindKey, outputStatus, boot, message, library, win, session, patch, pick, scan, removeRoot, setFolderEnabled, notify, pane, dragging, scanning, transport, mute, volume } from './store'
 import './style.css'
 
 interface ToolInfo { exe:string, installed:boolean }
@@ -137,47 +137,32 @@ function OutputSettings() {
 
 function KeyRows() {
   const s = session.use()
-  const editing = editingAlias.use()
   const active = recording.use()
   const status = hotkeyStatus.use()
   useEffect(() => {
     const cancel = () => record(null)
     window.addEventListener('blur',cancel)
-    return () => { window.removeEventListener('blur',cancel); cancel(); editingAlias.set(null) }
+    return () => { window.removeEventListener('blur',cancel); cancel() }
   },[])
   return <>
     {status.media?.message && <small className="hint">{status.media.message}</small>}
     {(Object.keys(actions) as Action[]).map(action => <div className="setting key-row" key={action}>
       <span>{actions[action]}{status[action]?.message && <small className="hint">{status[action].message}</small>}</span>
-      {editing===action ? <input className="name key-alias" autoFocus aria-label={actions[action]+'键帽名称'}
-        placeholder="键盘上的按键，如 Fn+F10" defaultValue={s.hotkeyAliases[action]}
-        onBlur={e => saveAlias(action,e.currentTarget.value)}
+      <button className="keycap" aria-label={'录制'+actions[action]} aria-pressed={active===action}
+        onBlur={() => { if (recording.get()===action) record(null) }}
+        onClick={() => record(action===active?null:action)}
         onKeyDown={e => {
-          if (e.nativeEvent.isComposing) return
-          if (e.key==='Escape' || e.key==='Enter') {
-            e.preventDefault()
-            if (e.key==='Escape') e.currentTarget.value = s.hotkeyAliases[action] ?? ''
-            e.currentTarget.blur()
-          }
-        }}/> : <>
-        <button className="keycap" aria-label={'录制'+actions[action]} aria-pressed={active===action}
-          onBlur={() => { if (recording.get()===action) record(null) }}
-          onClick={() => record(action===active?null:action)}
-          onKeyDown={e => {
-            if (action!==active) return
-            e.preventDefault()
-            if (e.repeat) return
-            if (e.key==='Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { record(null); return }
-            const key = shortcut(e.nativeEvent)
-            if (key) bindKey(action,key)
-          }}>{active===action?'请按组合键…':shortcutLabel(s.hotkeys[action],s.hotkeyAliases[action]) || '未设置'}</button>
-        {active!==action && isMediaKey(s.hotkeys[action]) &&
-          <Tool name="edit" size={13} label={'编辑'+actions[action]+'键帽名称'} onClick={() => editingAlias.set(action)}/>}
-      </>}
+          if (action!==active) return
+          e.preventDefault()
+          if (e.repeat) return
+          if (e.key==='Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { record(null); return }
+          const key = shortcut(e.nativeEvent)
+          if (key) bindKey(action,key)
+        }}>{active===action?'请按组合键…':shortcutLabel(s.hotkeys[action]) || '未设置'}</button>
       <Tool name="close" size={13} label={'清除'+actions[action]} disabled={!s.hotkeys[action]} onClick={() => bindKey(action,'')}/>
     </div>)}
-    <div className="setting"><small>点击按键框后按下快捷键；多媒体键可标注键帽名称（如 Fn+F10）</small>
-      <button className="text-action" onClick={resetHotkeys}>恢复默认</button></div>
+    <div className="setting"><small>修饰键 + 按键，或单独按媒体键</small>
+      <button className="text-action" onClick={() => patch({hotkeys:initial.hotkeys})}>恢复默认</button></div>
   </>
 }
 
@@ -193,7 +178,7 @@ function Settings({ close }: { close: () => void }) {
   const choice = (name:'tray'|'light', a:string, b:string) =>
     <div className="segments"><button className={!s[name]?'on':''} onClick={() => patch({[name]:false})}>{a}</button>
       <button className={s[name]?'on':''} onClick={() => patch({[name]:true})}>{b}</button></div>
-  const toggle = (name:'blur'|'bilingual'|'aucdEnabled'|'globalHotkeys', label:string) =>
+  const toggle = (name:'blur'|'bilingual'|'aucdEnabled'|'globalHotkeys'|'captureMediaKeys', label:string) =>
     <div className="setting">{label}<button aria-label={label} role="switch" aria-checked={s[name]} onClick={() => patch({ [name]: !s[name] })}><i/></button></div>
   return <Modal className="settings" close={close}>
     <header><h2>设置</h2><Tool name="close" label="关闭设置" onClick={close}/></header>
@@ -213,6 +198,7 @@ function Settings({ close }: { close: () => void }) {
     <h3>快捷键</h3>
     <div className="section key-settings">
       {toggle('globalHotkeys','启用全局快捷键')}
+      {toggle('captureMediaKeys','全局接管键盘多媒体键（Fn+ 媒体键）')}
       <KeyRows/>
     </div>
     <h3>外观</h3>
