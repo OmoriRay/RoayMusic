@@ -19,6 +19,11 @@ const MEDIA: [(&str, &str, VIRTUAL_KEY); 4] = [
     ("next", "MediaTrackNext", VK_MEDIA_NEXT_TRACK),
     ("stop", "MediaStop", VK_MEDIA_STOP),
 ];
+const VOLUME: [(&str, &str, VIRTUAL_KEY); 3] = [
+    ("mute", "VolumeMute", VK_VOLUME_MUTE),
+    ("volDown", "VolumeDown", VK_VOLUME_DOWN),
+    ("volUp", "VolumeUp", VK_VOLUME_UP),
+];
 fn parse(combo: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
     let mut parts = combo.split('+');
     let key = parts.next_back()?;
@@ -36,7 +41,7 @@ fn parse(combo: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
         }
         flags |= flag;
     }
-    let vk = if let Some((_, _, vk)) = MEDIA.iter().find(|x| x.1 == key) {
+    let vk = if let Some((_, _, vk)) = MEDIA.iter().chain(&VOLUME).find(|x| x.1 == key) {
         vk.0 as u32
     } else {
         if flags == MOD_NOREPEAT {
@@ -73,7 +78,6 @@ fn parse(combo: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     global_hotkeys: bool,
-    capture_media_keys: bool,
     hotkeys: BTreeMap<String, String>,
     recording: bool,
 }
@@ -162,12 +166,13 @@ impl Keys {
                 bind(action, key, action)
             }
         }
-        if c.capture_media_keys || c.recording {
-            for (action, key, _) in MEDIA {
-                // An explicit media binding overrides the automatic mapping.
-                if !c.hotkeys.values().any(|k| k == key) {
-                    bind(action, key, "media")
-                }
+        // Leave unbound system volume keys alone outside recording.
+        for (action, key, _) in MEDIA
+            .into_iter()
+            .chain(VOLUME.into_iter().filter(|_| c.recording))
+        {
+            if !c.hotkeys.values().any(|k| k == key) {
+                bind(action, key, "media")
             }
         }
         status
@@ -251,6 +256,7 @@ mod tests {
         );
         assert_eq!(parse("Shift+Win+F12").unwrap().1, 123);
         assert_eq!(parse("MediaPlayPause"), Some((MOD_NOREPEAT, 179)));
+        assert_eq!(parse("VolumeUp"), Some((MOD_NOREPEAT, 175)));
         for key in ["", "Space", "Ctrl+Ctrl+A", "Ctrl+F25", "Invalid+A"] {
             assert!(parse(key).is_none())
         }

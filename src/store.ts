@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { restoreSession, type Action, type OutputStatus, adjacent, empty, folderFilter, initial, merge, reconcile, removeFolder, restoreLibrary, scanPaths, sortTracks,
+import { isMediaKey, restoreSession, type Action, type OutputStatus, adjacent, empty, folderFilter, initial, merge, reconcile, removeFolder, restoreLibrary, scanPaths, sortTracks,
   type Batch, type Library, type Session, type StoredLibrary, type Track } from './model'
 
 function atom<T>(value: T) {
@@ -18,12 +18,13 @@ export const win = getCurrentWindow()
 export const session = atom(initial)
 type Registrations = Partial<Record<Action|'media',{ok:boolean,message:string}>>
 export const hotkeyStatus = atom<Registrations>({})
+export const editingAlias = atom<Action|null>(null)
 export const recording = atom<Action|null>(null)
 export const outputStatus = atom<OutputStatus|null>(null)
 
 function configureKeys() {
-  const {globalHotkeys,captureMediaKeys,hotkeys} = session.get()
-  const config = {globalHotkeys,captureMediaKeys,hotkeys,recording:!!recording.get()}
+  const {globalHotkeys,hotkeys} = session.get()
+  const config = {globalHotkeys,hotkeys,recording:!!recording.get()}
   return invoke<Registrations>('configure_hotkeys',{config}).then(hotkeyStatus.set).catch(notify)
 }
 export function record(action:Action|null) {
@@ -33,7 +34,24 @@ export function record(action:Action|null) {
 }
 export function bindKey(action:Action,key:string) {
   recording.set(null)
-  patch({hotkeys:{...session.get().hotkeys,[action]:key}})
+  const {hotkeys,hotkeyAliases} = session.get()
+  const aliases = {...hotkeyAliases}
+  if (!key || hotkeys[action] !== key) delete aliases[action]
+  patch({hotkeys:{...hotkeys,[action]:key},hotkeyAliases:aliases})
+  editingAlias.set(isMediaKey(key) ? action : null)
+}
+export function saveAlias(action:Action,value:string) {
+  editingAlias.set(null)
+  const alias = value.trim()
+  const hotkeyAliases = {...session.get().hotkeyAliases}
+  if (alias === (hotkeyAliases[action] ?? '')) return
+  if (alias) hotkeyAliases[action] = alias
+  else delete hotkeyAliases[action]
+  patch({hotkeyAliases})
+}
+export function resetHotkeys() {
+  editingAlias.set(null)
+  patch({hotkeys:initial.hotkeys,hotkeyAliases:{}})
 }
 function configureOutput() {
   const {outputMode:mode,outputDevice:device,outputPlugin:plugin} = session.get()
@@ -112,7 +130,7 @@ async function quit() {
 }
 export function patch(fields: Partial<Session>) {
   session.set({ ...session.get(), ...fields })
-  if ('globalHotkeys' in fields || 'captureMediaKeys' in fields || fields.hotkeys) void configureKeys()
+  if ('globalHotkeys' in fields || fields.hotkeys) void configureKeys()
   if ('outputMode' in fields || 'outputDevice' in fields || 'outputPlugin' in fields) void configureOutput()
   if (fields.sortBy || fields.sortDir) {
     const lib = library.get()

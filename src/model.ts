@@ -43,30 +43,36 @@ export interface OutputStatus {
   bitPerfect: boolean
   fallbackReason: string
 }
-const media = ['MediaPlayPause','MediaTrackNext','MediaTrackPrevious','MediaStop']
+const media:Partial<Record<number,string>> = {
+  173:'VolumeMute',174:'VolumeDown',175:'VolumeUp',176:'MediaTrackNext',177:'MediaTrackPrevious',178:'MediaStop',179:'MediaPlayPause'
+}
+const mediaNames = Object.values(media)
+export function isMediaKey(combo:string) {
+  const key = combo.slice(combo.lastIndexOf('+')+1)
+  return mediaNames.includes(key) || /^VK17[3-9]$/.test(key)
+}
 export function shortcut(e: Pick<KeyboardEvent,'key'|'keyCode'|'ctrlKey'|'shiftKey'|'altKey'|'metaKey'>) {
   const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win'].filter(Boolean)
   const vk = e.keyCode
-  const hardware = media.find(k => k === e.key) ?? ({176:media[1],177:media[2],178:media[3],179:media[0]} as Record<number,string>)[vk]
+  const name = e.key?.replace(/^AudioVolume/,'Volume')
+  const hardware = media[vk] ?? mediaNames.find(k => k === name)
   if (!hardware && (!mods.length || [16,17,18,91,92,93,229].includes(vk) || vk < 8 || vk > 254)) return ''
   const key = hardware ?? (vk === 32 ? 'Space' : ['Left','Up','Right','Down'][vk-37]
     ?? (vk >= 112 && vk <= 135 ? 'F'+(vk-111) : (vk >= 48 && vk <= 57 || vk >= 65 && vk <= 90) ? String.fromCharCode(vk) : 'VK'+vk))
   return [...mods,key].join('+')
 }
-export function shortcutLabel(combo:string) {
+export function shortcutLabel(combo:string, alias?:string) {
   const aliases:Record<string,string> = {
-    MediaPlayPause:'⏯ 播放/暂停',MediaTrackPrevious:'⏮ 上一曲',MediaTrackNext:'⏭ 下一曲',MediaStop:'⏹ 停止',
-    VolumeUp:'🔊 音量+',VolumeDown:'🔉 音量−',VolumeMute:'🔇 静音',
-    VK175:'🔊 音量+',VK174:'🔉 音量−',VK173:'🔇 静音',
     Space:'空格',Left:'←',Right:'→',Up:'↑',Down:'↓',
     VK8:'Backspace',VK9:'Tab',VK13:'Enter',VK27:'Esc',VK33:'PageUp',VK34:'PageDown',VK35:'End',VK36:'Home',
     VK45:'Insert',VK46:'Delete',VK186:';',VK187:'=',VK188:',',VK189:'−',VK190:'.',VK191:'/',VK192:'`',VK219:'[',VK220:'\\',VK221:']',VK222:"'"}
-  return combo.split('+').map(k => aliases[k] ?? k).join(' + ')
+  return combo.split('+').map(k => isMediaKey(k) ? alias || '多媒体键' : aliases[k] ?? k).join(' + ')
 }
 export interface Session {
   globalHotkeys: boolean
   captureMediaKeys: boolean
   hotkeys: Record<Action,string>
+  hotkeyAliases: Partial<Record<Action,string>>
   outputMode: OutputMode
   outputDevice: string
   outputPlugin: string
@@ -91,7 +97,7 @@ export interface Session {
   aucdEnabled: boolean
 }
 export const initial: Session = {
-  globalHotkeys:true, captureMediaKeys:true,
+  globalHotkeys:true, captureMediaKeys:true, hotkeyAliases:{},
   hotkeys:{ toggle:'Ctrl+Alt+Space', prev:'Ctrl+Alt+Left', next:'Ctrl+Alt+Right', volUp:'', volDown:'', mute:'', show:'' },
   outputMode:'shared', outputDevice:'', outputPlugin:'',
   sortBy: 'title', sortDir: 'asc',
@@ -101,7 +107,9 @@ export const initial: Session = {
   toolsDir: null, aucdEnabled: true
 }
 export function restoreSession(prefs: Partial<Session> | null): Session {
-  return { ...initial, ...prefs, hotkeys:{ ...initial.hotkeys, ...prefs?.hotkeys } }
+  return { ...initial, ...prefs, captureMediaKeys:true,
+    hotkeys:{ ...initial.hotkeys, ...prefs?.hotkeys },
+    hotkeyAliases:{ ...initial.hotkeyAliases, ...prefs?.hotkeyAliases } }
 }
 export const empty: Library = { folders: [], files: [], tracks: [], excluded: [] }
 
