@@ -3,7 +3,10 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 .verify*/
-图片/
+图片/*
+!图片/原图/
+图片/原图/*
+!图片/原图/roaymusic_icon_wave_a.jpg
 *.log
 .DS_Store
 Thumbs.db
