@@ -1,8 +1,8 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
-import { type Track, clock, scanPaths, sortLabels } from './model'
-import { library, session, favorite, play, playing, enqueue, pick, notify, scanning, patch } from './store'
+import { type Track, clock, dirName, parentDir, scanPaths, sortLabels } from './model'
+import { library, session, favorite, play, playing, enqueue, pick, notify, scanning, patch, removeTrack } from './store'
 import { Artwork, Icon, Tool, Marquee } from './ui'
 import { TrackDetails } from './TrackDetails'
 
@@ -165,6 +165,8 @@ export function Library() {
   const lib = library.use()
   const { favorites, last, sortBy, sortDir, likedOnly } = session.use()
   const busy = scanning.use()
+  const [folderView,setFolderView] = useState(false)
+  const [activeFolder,setActiveFolder] = useState<string | null>(null)
   const [query,setQuery] = useState('')
   // The first non-empty list consumes request 1. Filtering cancels it.
   const [locate,setLocate] = useState(1)
@@ -173,16 +175,40 @@ export function Library() {
   const [details,setDetails] = useState<{ tracks:Track[], index:number }>()
   const q = useDeferredValue(query.trim().toLocaleLowerCase())
   const byPath = useMemo(() => new Map(lib.tracks.map(t => [t.path,t])), [lib.tracks])
+  const folderGroups = useMemo(() => {
+    const map = new Map<string, { dir: string, name: string, tracks: Track[] }>()
+    for (const t of lib.tracks) {
+      const dir = parentDir(t.path)
+      const key = dir.toLowerCase()
+      const existing = map.get(key)
+      if (existing) existing.tracks.push(t)
+      else map.set(key, { dir, name: dirName(dir), tracks: [t] })
+    }
+    return [...map.values()].sort((a,b) => a.name.localeCompare(b.name, 'zh-CN', { numeric:true }))
+  }, [lib.tracks])
+  const visibleFolders = useMemo(() =>
+    q ? folderGroups.filter(g => (g.name + ' ' + g.dir).toLowerCase().includes(q)) : folderGroups,
+  [folderGroups, q])
+  const currentGroup = useMemo(() =>
+    activeFolder ? folderGroups.find(g => g.dir.toLowerCase() === activeFolder.toLowerCase()) ?? null : null,
+  [folderGroups, activeFolder])
   const tracks = useMemo(() => {
     const liked = new Set(favorites)
-    const source = likedOnly ? lib.tracks.filter(t => liked.has(t.path)) : lib.tracks
+    const source = folderView
+      ? (currentGroup?.tracks ?? [])
+      : likedOnly ? lib.tracks.filter(t => liked.has(t.path)) : lib.tracks
     return q ? source.filter(t => [t.title,t.artist,t.album,t.format].join(' ').toLowerCase().includes(q)) : source
-  }, [lib.tracks, likedOnly, favorites, q])
-  function switchView(liked: boolean) {
-    patch({ likedOnly: liked })
+  }, [lib.tracks, folderView, currentGroup, likedOnly, favorites, q])
+  function switchView(mode: 'all' | 'liked' | 'folders') {
+    setFolderView(mode === 'folders')
+    setActiveFolder(null)
+    if (mode !== 'folders') patch({ likedOnly: mode === 'liked' })
     setQuery('')
     setLocate(0)
   }
+  useEffect(() => {
+    if (folderView && activeFolder && !currentGroup) setActiveFolder(null)
+  }, [folderView, activeFolder, currentGroup])
   useEffect(() => {
     function dismiss(e: KeyboardEvent) { if (e.key === 'Escape') setMenu(undefined) }
     window.addEventListener('keydown',dismiss)
@@ -191,22 +217,26 @@ export function Library() {
   const empty = !lib.tracks.length
   const inactive = empty && lib.folders.length > 0 && !scanPaths(lib).length
   const t = menu && byPath.get(menu.path)
+  const showingFolderList = folderView && !currentGroup
   return <section className="library glass">
     <div className="toolbar">
       <div className="segments" role="group" aria-label="歌曲筛选">
-        <Tool name="list" size={14} label="全部歌曲" aria-pressed={!likedOnly} className={!likedOnly ? 'on' : ''} onClick={() => switchView(false)}/>
-        <Tool name="heart" label="我喜欢" size={14} filled={likedOnly} aria-pressed={likedOnly} className={likedOnly ? 'on' : ''} onClick={() => switchView(true)}/>
+        <Tool name="list" size={14} label="全部歌曲" aria-pressed={!folderView && !likedOnly} className={!folderView && !likedOnly ? 'on' : ''} onClick={() => switchView('all')}/>
+        <Tool name="heart" label="我喜欢" size={14} filled={!folderView && likedOnly} aria-pressed={!folderView && likedOnly} className={!folderView && likedOnly ? 'on' : ''} onClick={() => switchView('liked')}/>
+        <Tool name="folder" size={14} label="按文件夹" aria-pressed={folderView} className={folderView ? 'on' : ''} onClick={() => switchView('folders')}/>
       </div>
       <label className="search"><Icon name="search" size={14}/>
-        <input aria-label="搜索" placeholder="搜索歌曲、艺术家或专辑" value={query} onChange={e => { setQuery(e.target.value); setLocate(0) }}/>
+        <input aria-label="搜索" placeholder={showingFolderList ? '搜索文件夹' : '搜索歌曲、艺术家或专辑'} value={query} onChange={e => { setQuery(e.target.value); setLocate(0) }}/>
         {query && <Tool name="close" label="清空" size={14} onClick={() => setQuery('')}/>}
       </label>
       <Tool name="locate" size={14} label="定位正在播放" disabled={!last}
-        onClick={() => { switchView(false); setLocate(handled.current+1) }}/>
+        onClick={() => { switchView('all'); setLocate(handled.current+1) }}/>
     </div>
     {(!empty || busy !== null) && <div className="caption">
-      <span>{busy !== null ? '扫描中 · '+busy : tracks.length+' 首'}</span>
-      {!empty && <div className="sort">
+      {currentGroup && <Tool name="back" size={14} label="返回文件夹列表" onClick={() => { setActiveFolder(null); setQuery(''); setLocate(0) }}/>}
+      {currentGroup && <strong title={currentGroup.dir}>{currentGroup.name}</strong>}
+      <span>{busy !== null ? '扫描中 · '+busy : showingFolderList ? visibleFolders.length+' 个文件夹' : tracks.length+' 首'}</span>
+      {!empty && !showingFolderList && <div className="sort">
         <SortMenu value={sortBy} onChange={key => {
           setLocate(0)
           patch({ sortBy:key })
@@ -218,7 +248,23 @@ export function Library() {
         }}><Icon name="ascending" size={14}/></button>
       </div>}
     </div>}
-    {tracks.length ? <TrackList tracks={tracks} open={setMenu} locate={q || likedOnly ? 0 : locate} handled={handled} searching={!!(query.trim() || q)}/>
+    {showingFolderList ? (visibleFolders.length ? <div className="groups">
+      {visibleFolders.map(g => <div key={g.dir} className="group">
+        <button onClick={() => { setActiveFolder(g.dir); setQuery(''); setLocate(0) }}>
+          <div className="thumb"><Icon name="folder" size={20}/></div>
+          <div className="info">
+            <strong>{g.name}</strong>
+            <p title={g.dir}>{g.dir}</p>
+          </div>
+        </button>
+        <span className="duration">{g.tracks.length} 首</span>
+      </div>)}
+    </div> : <div className="center welcome">
+      <div className="stack"><div/><div/><div><Icon name="folder" size={42}/></div></div>
+      <strong>{q ? '未找到匹配文件夹' : inactive ? '音乐文件夹已停用' : '暂无音乐文件夹'}</strong>
+      <span>{q ? '试试其他关键词' : inactive ? '在「设置 → 音乐资料库」中勾选文件夹即可恢复' : '拖入音频文件或文件夹即可自动分类'}</span>
+      {empty && !q && <button className="pill primary" disabled={busy !== null} onClick={pick}><Icon name="folder" size={18}/>添加音乐文件夹</button>}
+    </div>) : tracks.length ? <TrackList tracks={tracks} open={setMenu} locate={q || likedOnly || folderView ? 0 : locate} handled={handled} searching={!!(query.trim() || q)}/>
       : <div className="center welcome">
         <div className="stack"><div/><div/><div><Icon name={likedOnly && !empty ? 'heart' : 'note'} size={42}/></div></div>
         <strong>{q ? '未找到匹配项' : busy !== null ? '正在读取音乐…' :
@@ -238,6 +284,8 @@ export function Library() {
         <hr/>
         <button onClick={() => invoke('reveal',{path:t.path}).catch(notify)}><Icon name="folder"/>在文件夹中打开</button>
         <button onClick={() => setDetails({ tracks,index:tracks.indexOf(t) })}><Icon name="info"/>详细信息</button>
+        <hr/>
+        <button className="danger" onClick={() => removeTrack(t.path)}><Icon name="delete"/>从列表移除</button>
       </div>
     </div>, document.body)}
     {details && createPortal(<TrackDetails {...details} byPath={byPath} close={() => setDetails(undefined)}/>, document.body)}

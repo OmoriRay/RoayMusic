@@ -175,6 +175,29 @@ export function removeFolder(lib: Library, folder: string): Library {
   return { ...lib, folders, tracks: lib.tracks.filter(t => owned(t.path)), excluded: lib.excluded.filter(owned) }
 }
 
+export function removeTrack(lib: Library, path: string): Library {
+  const key = pathKey(path)
+  const files = lib.files.filter(p => pathKey(p) !== key)
+  const tracks = lib.tracks.filter(t => pathKey(t.path) !== key)
+  const underFolder = lib.folders.some(f => within(key, pathKey(f.path)))
+  const excluded = underFolder
+    ? [...new Set([...lib.excluded, path])]
+    : lib.excluded.filter(p => pathKey(p) !== key)
+  return { ...lib, files, tracks, excluded }
+}
+
+export function parentDir(path: string): string {
+  const normalized = path.replaceAll('/', '\\').replace(/\\+$/, '')
+  const idx = normalized.lastIndexOf('\\')
+  return idx > 0 ? normalized.slice(0, idx) : normalized
+}
+
+export function dirName(dir: string): string {
+  const trimmed = dir.replace(/[\\/]+$/, '')
+  const idx = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'))
+  return idx >= 0 ? trimmed.slice(idx + 1) || trimmed : trimmed
+}
+
 export function reconcile(session: Session, paths: Set<string>, catalog = paths): Session {
   return {
     ...session, favorites: session.favorites.filter(p => catalog.has(p)),

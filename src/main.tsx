@@ -6,7 +6,7 @@ import { actions, initial, shortcut, shortcutLabel, type Action, type OutputMode
 import { Player, Lyrics } from './Player'
 import { Library } from './Library'
 import { Tool, Icon, Modal } from './ui'
-import { record, recording, hotkeyStatus, bindKey, outputStatus, boot, message, library, win, session, patch, pick, scan, removeRoot, setFolderEnabled, notify, pane, dragging, scanning, transport, mute, volume } from './store'
+import { record, recording, hotkeyStatus, bindKey, outputStatus, boot, message, library, win, session, patch, pick, scan, removeRoot, removeTrack, setFolderEnabled, notify, pane, dragging, scanning, transport, mute, volume } from './store'
 import './style.css'
 
 interface ToolInfo { exe:string, installed:boolean }
@@ -218,6 +218,12 @@ function Settings({ close }: { close: () => void }) {
           <Icon name="folder" size={17}/><span>{path}</span>
         </label>
         <Tool disabled={busy!==null} name="delete" size={17} label="移除文件夹" onClick={() => removeRoot(path)}/>
+      </div>)}
+      {lib.files.map(path => <div key={path} className="setting folder single-file">
+        <div className="file-entry" title={path}>
+          <Icon name="note" size={16}/><span>{path}</span>
+        </div>
+        <Tool disabled={busy!==null} name="delete" size={17} label="从列表移除" onClick={() => removeTrack(path)}/>
       </div>)}
       <div className="setting">
         <button className="text-action" disabled={busy!==null} onClick={pick}><Icon name="plus" size={16}/>添加文件夹</button>

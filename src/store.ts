@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { restoreSession, type Action, type OutputStatus, adjacent, empty, folderFilter, initial, merge, reconcile, removeFolder, restoreLibrary, scanPaths, sortTracks,
+import { restoreSession, type Action, type OutputStatus, adjacent, empty, folderFilter, initial, merge, reconcile, removeFolder, removeTrack as dropTrack, restoreLibrary, scanPaths, sortTracks,
   type Batch, type Library, type Session, type StoredLibrary, type Track } from './model'
 
 function atom<T>(value: T) {
@@ -172,6 +172,10 @@ function updateLibrary(lib: Library, save = true) {
   if (save) { persist(lib); persist(next) }
 }
 export function removeRoot(folder: string) { updateLibrary(removeFolder(catalog, folder)) }
+export function removeTrack(path: string) {
+  updateLibrary(dropTrack(catalog, path))
+  notify('已从列表移除')
+}
 export async function saveTrack(path: string, draft: unknown) {
   if (scanning.get() !== null) throw new Error('正在扫描，请稍后保存')
   savingTrack = true
