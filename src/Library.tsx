@@ -248,17 +248,26 @@ export function Library() {
         }}><Icon name="ascending" size={14}/></button>
       </div>}
     </div>}
-    {showingFolderList ? (visibleFolders.length ? <div className="groups">
-      {visibleFolders.map(g => <div key={g.dir} className="group">
-        <button onClick={() => { patch({ activeFolder: g.dir }); setQuery(''); setLocate(0) }}>
-          <div className="thumb"><Icon name="folder" size={20}/></div>
-          <div className="info">
+    {showingFolderList ? (visibleFolders.length ? <div className="folder-grid">
+      {visibleFolders.map(g => {
+        const lead = g.tracks.find(item => item.cover) ?? g.tracks[0]
+        return <div key={g.dir} className="folder-card" role="button" tabIndex={0}
+          onClick={() => { patch({ activeFolder: g.dir }); setQuery(''); setLocate(0) }}
+          onKeyDown={e => { if (e.key === 'Enter' && e.target === e.currentTarget) { patch({ activeFolder: g.dir }); setQuery(''); setLocate(0) } }}>
+          <div className="folder-art">
+            {lead?.cover ? <Artwork track={lead}/> : <div className="folder-fallback"><Icon name="folder" size={42}/></div>}
+            <span className="folder-count">{g.tracks.length} 首</span>
+            <button className="folder-play" aria-label={'播放文件夹 ' + g.name} title="播放全部"
+              onClick={e => { e.stopPropagation(); play(g.tracks[0].path, g.tracks) }}>
+              <Icon name="play" size={16}/>
+            </button>
+          </div>
+          <div className="folder-meta">
             <strong>{g.name}</strong>
             <p title={g.dir}>{g.dir}</p>
           </div>
-        </button>
-        <span className="duration">{g.tracks.length} 首</span>
-      </div>)}
+        </div>
+      })}
     </div> : <div className="center welcome">
       <div className="stack"><div/><div/><div><Icon name="folder" size={42}/></div></div>
       <strong>{q ? '未找到匹配文件夹' : inactive ? '音乐文件夹已停用' : '暂无音乐文件夹'}</strong>

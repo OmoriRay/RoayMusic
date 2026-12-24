@@ -184,6 +184,26 @@ input[type=range]:disabled{cursor:default;pointer-events:none}
 .row-heart{opacity:0}.track:hover .row-heart,.row-heart:focus-visible{opacity:1}
 .group{height:68px}
 .group>button:first-child{justify-content:flex-start;gap:12px;flex:1;min-width:0;background:none}
+.folder-grid{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));align-content:start;gap:16px 14px;padding:4px 2px 12px}
+.folder-card{display:flex;flex-direction:column;gap:8px;cursor:pointer;min-width:0;outline:none}
+.folder-card:focus-visible .folder-art{outline:2px solid var(--accent);outline-offset:2px}
+.folder-art{position:relative;width:100%;aspect-ratio:1;border-radius:16px;overflow:hidden;background:linear-gradient(145deg,var(--strong),var(--faint));
+  box-shadow:0 10px 26px -12px var(--shadow),inset 0 0 0 1px var(--line);transition:transform .34s var(--spring),box-shadow .3s var(--ease)}
+.folder-art .cover{width:100%;height:100%;object-fit:cover;display:block;transition:transform .42s var(--ease)}
+.folder-card:hover .folder-art{transform:translateY(-3px);box-shadow:0 18px 34px -14px var(--shadow),inset 0 0 0 1px var(--rim)}
+.folder-card:hover .folder-art .cover{transform:scale(1.045)}
+.folder-fallback{width:100%;height:100%;display:grid;place-items:center;color:var(--muted)}
+.folder-count{position:absolute;left:8px;bottom:8px;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:550;white-space:nowrap;
+  color:#f7f8ff;background:rgb(10 14 28/.56);backdrop-filter:blur(12px) saturate(1.2);box-shadow:inset 0 1px .5px rgb(255 255 255/.18)}
+.folder-play{position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:50%;color:#f7f8ff;
+  background:rgb(10 14 28/.62);backdrop-filter:blur(14px) saturate(1.3);box-shadow:0 6px 16px rgb(0 0 0/.28),inset 0 1px .5px rgb(255 255 255/.26);
+  opacity:0;transform:translateY(5px) scale(.92);transition:opacity .22s var(--ease),transform .28s var(--spring),background .18s}
+.folder-card:hover .folder-play,.folder-play:focus-visible{opacity:1;transform:none}
+.folder-play:hover:enabled{background:rgb(10 14 28/.82);transform:scale(1.06)}
+.folder-meta{padding:0 2px;min-width:0}
+.folder-meta strong,.folder-meta p{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folder-meta strong{font-size:14px;font-weight:650;line-height:1.35;color:var(--text)}
+.folder-meta p{font-size:11.5px;color:var(--muted);margin-top:1px}
 .equalizer{position:absolute;inset:0;display:flex;gap:2px;justify-content:center;align-items:center;background:#090b2073}
 .equalizer i{width:3px;height:18px;background:#fff;border-radius:3px;animation:bars .7s infinite alternate ease-in-out}
 .equalizer i:nth-child(2){animation-delay:-.5s}.equalizer i:nth-child(3){animation-delay:-.8s}.equalizer i:last-child{animation-delay:-.2s}
