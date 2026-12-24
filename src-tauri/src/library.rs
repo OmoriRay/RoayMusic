@@ -48,7 +48,18 @@ pub fn is_audio(path: &Path) -> bool {
             .to_string_lossy()
             .to_uppercase()
             .as_str(),
-        "FLAC" | "MP3" | "WAV" | "M4A" | "MP4" | "AAC" | "ALAC" | "OGG" | "OGA" | "OPUS"
+        "FLAC"
+            | "MP3"
+            | "WAV"
+            | "M4A"
+            | "MP4"
+            | "AAC"
+            | "ALAC"
+            | "OGG"
+            | "OGA"
+            | "OPUS"
+            | "AIF"
+            | "AIFF"
     )
 }
 

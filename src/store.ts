@@ -187,7 +187,7 @@ export async function saveTrack(path: string, draft: unknown) {
 export function setFolderEnabled(path: string, enabled: boolean) {
   updateLibrary({ ...catalog, folders: catalog.folders.map(f => f.path === path ? { ...f, enabled } : f) })
 }
-export async function scan(paths?: string[]) {
+export async function scan(paths?: string[], autoPlay = false) {
   if (savingTrack) { notify('正在保存歌曲，请稍后再试'); return }
   if (scanning.get() !== null) { notify('正在扫描，请稍后再试'); return }
   const { folders } = catalog
@@ -200,8 +200,21 @@ export async function scan(paths?: string[]) {
     batch.files = batch.files.filter(path => batch.tracks.some(t => t.path === path) || batch.failed.includes(path))
     updateLibrary(merge(catalog, batch, !paths, folders))
     if (paths) pane.set(true)
-    notify('读取 ' + batch.tracks.length + ' 首歌曲' +
-      (batch.warnings.length ? ' · ' + batch.warnings.length + ' 个问题，' + batch.warnings[0] : ''))
+    const dropped = autoPlay && batch.files.length > 0
+      ? batch.tracks.find(t => batch.files.includes(t.path))
+      : undefined
+    if (dropped) {
+      if (session.get().likedOnly) patch({ likedOnly: false })
+      play(dropped.path, library.get().tracks)
+    }
+    const suffix = batch.warnings.length ? ' · ' + batch.warnings.length + ' 个问题，' + batch.warnings[0] : ''
+    if (!batch.tracks.length && paths && !batch.warnings.length) {
+      notify('未找到可播放的音频文件')
+    } else if (dropped) {
+      notify((batch.tracks.length === 1 ? '正在播放 · ' : '读取 ' + batch.tracks.length + ' 首歌曲 · 正在播放 ') + dropped.title + suffix)
+    } else {
+      notify('读取 ' + batch.tracks.length + ' 首歌曲' + suffix)
+    }
     if (batch.warnings.length) console.warn(batch.warnings)
   } catch (e) { notify(e) } finally { scanning.set(null) }
 }
@@ -313,7 +326,7 @@ export async function boot() {
     ], { duration: 430, easing: 'cubic-bezier(.17,.86,.24,1)' })),
     getCurrentWebview().onDragDropEvent(({ payload }) => {
       dragging.set(payload.type === 'enter' || payload.type === 'over')
-      if (payload.type === 'drop') void scan(payload.paths)
+      if (payload.type === 'drop') void scan(payload.paths, true)
     }),
     win.onCloseRequested(e => {
       e.preventDefault()

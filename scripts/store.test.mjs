@@ -250,3 +250,33 @@ test('live output routing and recording use restored settings and preserve playb
   assert.deepEqual(s.outputStatus.get(),status)
   assert.equal(s.position.get(),3210)
 })
+
+test('dropping an audio file adds and immediately plays it, unsupported files notify clearly', async t => {
+  setup(t)
+  const commands = []
+  const droppedPath = 'C:/Users/Test/Desktop/dropped.mp3'
+  const droppedTrack = { path: droppedPath, title: 'Dropped Song', artist: '', album: '', duration: 12000, number: 0, format: 'MP3', bitrate: 320, cover: null, colors: [] }
+  mockIPC((name, args) => {
+    if (name === 'load') return args.library ? lib : { last: 'a', likedOnly: true }
+    if (name === 'control') commands.push(args.command)
+    if (name === 'save' || name === 'configure_hotkeys') return {}
+    if (name === 'scan') {
+      if (args.paths[0] === droppedPath) {
+        return { folders: [], files: [droppedPath], tracks: [droppedTrack], warnings: [], failed: [] }
+      }
+      return { folders: [], files: args.paths, tracks: [], warnings: [], failed: [] }
+    }
+  }, { shouldMockEvents: true })
+  const s = await import('../src/store.ts?drop')
+  await s.boot()
+  await s.scan([droppedPath], true)
+  assert.equal(s.session.get().likedOnly, false)
+  assert.equal(commands.at(-1).type, 'PlayTrack')
+  assert.equal(commands.at(-1).value.track.path, droppedPath)
+  assert.match(s.message.get(), /正在播放 · Dropped Song/)
+  const countBefore = commands.length
+  await s.scan(['C:/Users/Test/Desktop/readme.txt'], true)
+  assert.equal(commands.length, countBefore)
+  assert.equal(s.message.get(), '未找到可播放的音频文件')
+  await new Promise(resolve => setImmediate(resolve))
+})
