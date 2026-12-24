@@ -163,10 +163,8 @@ function SortMenu({ value, onChange }: { value: SortKey, onChange: (key: SortKey
 
 export function Library() {
   const lib = library.use()
-  const { favorites, last, sortBy, sortDir, likedOnly } = session.use()
+  const { favorites, last, sortBy, sortDir, likedOnly, folderView, activeFolder } = session.use()
   const busy = scanning.use()
-  const [folderView,setFolderView] = useState(false)
-  const [activeFolder,setActiveFolder] = useState<string | null>(null)
   const [query,setQuery] = useState('')
   // The first non-empty list consumes request 1. Filtering cancels it.
   const [locate,setLocate] = useState(1)
@@ -200,15 +198,17 @@ export function Library() {
     return q ? source.filter(t => [t.title,t.artist,t.album,t.format].join(' ').toLowerCase().includes(q)) : source
   }, [lib.tracks, folderView, currentGroup, likedOnly, favorites, q])
   function switchView(mode: 'all' | 'liked' | 'folders') {
-    setFolderView(mode === 'folders')
-    setActiveFolder(null)
-    if (mode !== 'folders') patch({ likedOnly: mode === 'liked' })
+    patch({
+      folderView: mode === 'folders',
+      activeFolder: null,
+      ...(mode !== 'folders' ? { likedOnly: mode === 'liked' } : {})
+    })
     setQuery('')
     setLocate(0)
   }
   useEffect(() => {
-    if (folderView && activeFolder && !currentGroup) setActiveFolder(null)
-  }, [folderView, activeFolder, currentGroup])
+    if (folderView && activeFolder && lib.tracks.length && !currentGroup) patch({ activeFolder: null })
+  }, [folderView, activeFolder, lib.tracks.length, currentGroup])
   useEffect(() => {
     function dismiss(e: KeyboardEvent) { if (e.key === 'Escape') setMenu(undefined) }
     window.addEventListener('keydown',dismiss)
@@ -233,7 +233,7 @@ export function Library() {
         onClick={() => { switchView('all'); setLocate(handled.current+1) }}/>
     </div>
     {(!empty || busy !== null) && <div className="caption">
-      {currentGroup && <Tool name="back" size={14} label="返回文件夹列表" onClick={() => { setActiveFolder(null); setQuery(''); setLocate(0) }}/>}
+      {currentGroup && <Tool name="back" size={14} label="返回文件夹列表" onClick={() => { patch({ activeFolder: null }); setQuery(''); setLocate(0) }}/>}
       {currentGroup && <strong title={currentGroup.dir}>{currentGroup.name}</strong>}
       <span>{busy !== null ? '扫描中 · '+busy : showingFolderList ? visibleFolders.length+' 个文件夹' : tracks.length+' 首'}</span>
       {!empty && !showingFolderList && <div className="sort">
@@ -250,7 +250,7 @@ export function Library() {
     </div>}
     {showingFolderList ? (visibleFolders.length ? <div className="groups">
       {visibleFolders.map(g => <div key={g.dir} className="group">
-        <button onClick={() => { setActiveFolder(g.dir); setQuery(''); setLocate(0) }}>
+        <button onClick={() => { patch({ activeFolder: g.dir }); setQuery(''); setLocate(0) }}>
           <div className="thumb"><Icon name="folder" size={20}/></div>
           <div className="info">
             <strong>{g.name}</strong>
@@ -264,7 +264,7 @@ export function Library() {
       <strong>{q ? '未找到匹配文件夹' : inactive ? '音乐文件夹已停用' : '暂无音乐文件夹'}</strong>
       <span>{q ? '试试其他关键词' : inactive ? '在「设置 → 音乐资料库」中勾选文件夹即可恢复' : '拖入音频文件或文件夹即可自动分类'}</span>
       {empty && !q && <button className="pill primary" disabled={busy !== null} onClick={pick}><Icon name="folder" size={18}/>添加音乐文件夹</button>}
-    </div>) : tracks.length ? <TrackList tracks={tracks} open={setMenu} locate={q || likedOnly || folderView ? 0 : locate} handled={handled} searching={!!(query.trim() || q)}/>
+    </div>) : tracks.length ? <TrackList tracks={tracks} open={setMenu} locate={q || (likedOnly && !folderView) ? 0 : locate} handled={handled} searching={!!(query.trim() || q)}/>
       : <div className="center welcome">
         <div className="stack"><div/><div/><div><Icon name={likedOnly && !empty ? 'heart' : 'note'} size={42}/></div></div>
         <strong>{q ? '未找到匹配项' : busy !== null ? '正在读取音乐…' :

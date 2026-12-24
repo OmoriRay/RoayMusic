@@ -80,6 +80,8 @@ export interface Session {
   position: number
   pane: boolean
   likedOnly: boolean
+  folderView: boolean
+  activeFolder: string | null
   light: boolean
   intensity: number
   font: number
@@ -96,7 +98,7 @@ export const initial: Session = {
   outputMode:'shared', outputDevice:'', outputPlugin:'',
   sortBy: 'title', sortDir: 'asc',
   favorites: [], mode: 'list', volume: .8, muted: false, last: null,
-  position: 0, pane: true, likedOnly: false,
+  position: 0, pane: true, likedOnly: false, folderView: false, activeFolder: null,
   light: false, intensity: 95, font: 32, blur: true, lyricBlurRange: 28, bilingual: true, tray: true,
   toolsDir: null, aucdEnabled: true
 }

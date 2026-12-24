@@ -208,7 +208,7 @@ export async function scan(paths?: string[], autoPlay = false) {
       ? batch.tracks.find(t => batch.files.includes(t.path))
       : undefined
     if (dropped) {
-      if (session.get().likedOnly) patch({ likedOnly: false })
+      if (session.get().likedOnly || session.get().folderView) patch({ likedOnly: false, folderView: false, activeFolder: null })
       play(dropped.path, library.get().tracks)
     }
     const suffix = batch.warnings.length ? ' · ' + batch.warnings.length + ' 个问题，' + batch.warnings[0] : ''
