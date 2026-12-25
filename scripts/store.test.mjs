@@ -360,3 +360,22 @@ test('cold-start pending files and warm single-instance open-files events play i
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(commands.at(-1).value.track.path, coldPath)
 })
+
+test('discrete settings flush immediately to disk without waiting for debounce', async t => {
+  setup(t)
+  const saves = []
+  mockIPC((name, args) => {
+    if (name === 'load') return args.library ? lib : { last: 'a' }
+    if (name === 'save' && !args.library) saves.push(structuredClone(args.data))
+    if (name === 'configure_hotkeys' || name === 'control') return {}
+  }, { shouldMockEvents: true })
+  const s = await import('../src/store.ts?immediate-save')
+  await s.boot()
+  saves.length = 0
+  s.patch({ outputMode: 'exclusive', outputDevice: 'dac-1', exportDir: 'C:\\Users\\Test\\Desktop' })
+  await tick()
+  assert.equal(saves.length, 1)
+  assert.equal(saves[0].outputMode, 'exclusive')
+  assert.equal(saves[0].outputDevice, 'dac-1')
+  assert.equal(saves[0].exportDir, 'C:\\Users\\Test\\Desktop')
+})

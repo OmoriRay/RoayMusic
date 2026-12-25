@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
@@ -72,12 +72,20 @@ function AnalysisSettings({customDir,children}:{customDir:string|null,children:R
 }
 
 interface Choice { id:string, name:string, isDefault?:boolean, error?:string }
-function Picker({items,value,label,choose}:{items:Choice[],value:string,label:string,choose:(id:string)=>void}) {
+function Picker({items,value,label,loading,choose}:{items:Choice[],value:string,label:string,loading?:boolean,choose:(id:string)=>void}) {
   const [open,setOpen] = useState(false)
-  const selected = items.find(i => i.id===value)?.name ?? '所选项不可用'
-  return <div className="output-picker" onBlur={e => {
-    if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
-  }} onKeyDown={e => {
+  const root = useRef<HTMLDivElement>(null)
+  const selected = items.find(i => i.id===value)?.name ?? (loading ? '加载中…' : '所选项不可用')
+  useEffect(() => {
+    if (!open) return
+    const dismiss = (e: PointerEvent) => {
+      if (e.target instanceof Node && root.current?.contains(e.target)) return
+      setOpen(false)
+    }
+    window.addEventListener('pointerdown', dismiss, true)
+    return () => window.removeEventListener('pointerdown', dismiss, true)
+  }, [open])
+  return <div ref={root} className="output-picker" onKeyDown={e => {
     if (e.key==='Escape' && open) { e.preventDefault(); setOpen(false) }
   }}>
     <button className="keycap" aria-label={label+' · '+selected} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -97,9 +105,11 @@ function OutputSettings() {
   const plugin = s.outputMode==='plugin'
   const [devices,setDevices] = useState<Choice[]>([])
   const [plugins,setPlugins] = useState<Choice[]>([])
+  const [devicesReady,setDevicesReady] = useState(false)
+  const [pluginsReady,setPluginsReady] = useState(false)
   function refresh() {
-    void invoke<Choice[]>('output_devices').then(setDevices).catch(notify)
-    if (plugin) void invoke<Choice[]>('output_plugins').then(setPlugins).catch(notify)
+    void invoke<Choice[]>('output_devices').then(list => { setDevices(list); setDevicesReady(true) }).catch(notify)
+    if (plugin) void invoke<Choice[]>('output_plugins').then(list => { setPlugins(list); setPluginsReady(true) }).catch(notify)
   }
   useEffect(refresh,[plugin])
   useEffect(() => {
@@ -108,13 +118,18 @@ function OutputSettings() {
       if (before===outputStatus.get()) outputStatus.set(status)
     }).catch(notify)
   },[])
+  const deviceItems = [{id:'',name:'系统默认'},...devices]
+  const pluginItems = [{id:'',name:'自动选择'},...plugins]
+  const idleTarget = plugin
+    ? (pluginItems.find(p => p.id===s.outputPlugin)?.name ?? '')
+    : (deviceItems.find(d => d.id===s.outputDevice)?.name ?? '')
   return <div className="section output-settings">
     <div className="output-summary">
       <div className="output-live" role="status">
         {live?.rate ? <>{modes[live.mode]} · {live.rate/1000} kHz / {live.bits}-bit
           {live.bitPerfect && ' · 原生直通'}
           <small>{live.device}{live.mode==='plugin' && ' · 插件输入格式'}</small></> :
-          <>{modes[s.outputMode]} · 等待播放</>}
+          <>{modes[s.outputMode]} · 等待播放{idleTarget && <small>{idleTarget}</small>}</>}
         {live?.fallbackReason && <small className="hint">{live.fallbackReason}</small>}
       </div>
       <Tool name="repeat" size={17} label="刷新设备和插件" onClick={refresh}/>
@@ -122,11 +137,11 @@ function OutputSettings() {
     <div className="setting"><div className="segments">{(Object.keys(modes) as OutputMode[]).map(mode =>
       <button className={mode===s.outputMode?'on':''} key={mode} onClick={() => patch({outputMode:mode})}>{modes[mode]}</button>)}</div></div>
     <div className="setting">{plugin?'回退设备':'输出设备'}
-      <Picker label="输出设备" items={[{id:'',name:'系统默认'},...devices]} value={s.outputDevice} choose={outputDevice => patch({outputDevice})}/>
+      <Picker label="输出设备" loading={!devicesReady} items={deviceItems} value={s.outputDevice} choose={outputDevice => patch({outputDevice})}/>
     </div>
     {plugin && <>
       <div className="setting">输出插件
-        <Picker label="输出插件" items={[{id:'',name:'自动选择'},...plugins]} value={s.outputPlugin} choose={outputPlugin => patch({outputPlugin})}/>
+        <Picker label="输出插件" loading={!pluginsReady} items={pluginItems} value={s.outputPlugin} choose={outputPlugin => patch({outputPlugin})}/>
       </div>
       <div className="setting output-footer"><small>{plugins.some(p => !p.error)?'仅使用可信 DLL':'未检测到兼容插件'}</small>
         <button className="text-action" onClick={() => invoke('open_output_dir').catch(notify)}><Icon name="folder" size={16}/>打开插件目录</button>

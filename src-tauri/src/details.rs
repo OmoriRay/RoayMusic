@@ -157,7 +157,8 @@ pub async fn save_cover(
     path: String,
     custom_cover_path: Option<String>,
     hash: String,
-) -> Result<bool, String> {
+    default_dir: Option<String>,
+) -> Result<Option<String>, String> {
     use sha2::{Digest, Sha256};
     blocking(move || {
         let path = Path::new(&path);
@@ -171,15 +172,17 @@ pub async fn save_cover(
             .file_stem()
             .context("无效的歌曲路径")?
             .to_string_lossy();
-        let Some(dest) = app
+        let mut dialog = app
             .dialog()
             .file()
             .set_title("保存封面")
             .add_filter("专辑封面", extensions)
-            .set_file_name(format!("{stem}-cover.{}", extensions[0]))
-            .blocking_save_file()
-        else {
-            return Ok(false);
+            .set_file_name(format!("{stem}-cover.{}", extensions[0]));
+        if let Some(dir) = default_dir.as_deref().map(Path::new).filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(dest) = dialog.blocking_save_file() else {
+            return Ok(None);
         };
         let dest = dest.into_path()?;
         ensure!(
@@ -189,10 +192,11 @@ pub async fn save_cover(
             "请使用原始封面扩展名 .{}",
             extensions[0]
         );
-        let mut tmp = tempfile::NamedTempFile::new_in(dest.parent().context("无效的保存路径")?)?;
+        let parent = dest.parent().context("无效的保存路径")?.to_path_buf();
+        let mut tmp = tempfile::NamedTempFile::new_in(&parent)?;
         tmp.write_all(&bytes)?;
         tmp.persist(dest)?;
-        Ok(true)
+        Ok(Some(parent.to_string_lossy().into_owned()))
     })
     .await
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { clock, type Track } from './model'
-import { onQuit, saveTrack, scanning } from './store'
+import { onQuit, patch, saveTrack, scanning, session } from './store'
 import { FallbackArt, Icon, Modal, Tool } from './ui'
 import { Spectrum } from './Spectrum'
 import { advancedRows, append, edits, reservedKey, first, setField, type Cover, type Draft, type Field, type Metadata, type Row } from './trackDraft'
@@ -221,8 +221,13 @@ export function TrackDetails({tracks,byPath,index:initial,close}:Props) {
   }
   function saveCover(art:Cover) {
     void run('正在保存封面…',async () => {
-      const ok = await invoke<boolean>('save_cover',{path,customCoverPath:draft.artwork?.source,hash:art.hash})
-      if (ok) setSaved('封面已保存')
+      const dir = await invoke<string | null>('save_cover',{
+        path,customCoverPath:draft.artwork?.source,hash:art.hash,defaultDir:session.get().exportDir
+      })
+      if (dir) {
+        patch({ exportDir: dir })
+        setSaved('封面已保存')
+      }
     })
   }
   function embed() {

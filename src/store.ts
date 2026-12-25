@@ -110,6 +110,10 @@ async function quit() {
     notify('退出失败 · ' + e)
   }
 }
+const immediateKeys: (keyof Session)[] = [
+  'outputMode', 'outputDevice', 'outputPlugin', 'toolsDir', 'exportDir',
+  'tray', 'aucdEnabled', 'globalHotkeys', 'captureMediaKeys', 'hotkeys', 'light', 'blur', 'bilingual'
+]
 export function patch(fields: Partial<Session>) {
   session.set({ ...session.get(), ...fields })
   if ('globalHotkeys' in fields || 'captureMediaKeys' in fields || fields.hotkeys) void configureKeys()
@@ -121,7 +125,8 @@ export function patch(fields: Partial<Session>) {
   if (fields.sortBy === 'modified') void loadModified().catch(notify)
   dirty = true
   clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(flush, 180)
+  if (immediateKeys.some(k => k in fields)) void flush()
+  else saveTimer = window.setTimeout(flush, 180)
 }
 
 function control(type: string, value?: unknown) {

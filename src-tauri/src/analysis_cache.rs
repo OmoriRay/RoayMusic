@@ -217,7 +217,11 @@ pub async fn analyze_track(
 }
 
 #[tauri::command]
-pub async fn save_spectrogram(app: AppHandle, src_png_path: String) -> Result<bool, String> {
+pub async fn save_spectrogram(
+    app: AppHandle,
+    src_png_path: String,
+    default_dir: Option<String>,
+) -> Result<Option<String>, String> {
     blocking(move || {
         let src = Path::new(&src_png_path).canonicalize()?;
         ensure!(
@@ -225,15 +229,17 @@ pub async fn save_spectrogram(app: AppHandle, src_png_path: String) -> Result<bo
                 && src.starts_with(root(&app).canonicalize()?),
             "无效的频谱缓存路径"
         );
-        let Some(dest) = app
+        let mut dialog = app
             .dialog()
             .file()
             .set_title("保存频谱图")
             .add_filter("PNG", &["png"])
-            .set_file_name("spectrum.png")
-            .blocking_save_file()
-        else {
-            return Ok(false);
+            .set_file_name("spectrum.png");
+        if let Some(dir) = default_dir.as_deref().map(Path::new).filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(dest) = dialog.blocking_save_file() else {
+            return Ok(None);
         };
         let dest = dest.into_path()?;
         ensure!(
@@ -241,11 +247,12 @@ pub async fn save_spectrogram(app: AppHandle, src_png_path: String) -> Result<bo
                 .is_some_and(|s| s.eq_ignore_ascii_case("png")),
             "请使用 PNG 文件扩展名"
         );
+        let parent = dest.parent().context("无效的保存路径")?.to_path_buf();
         atomic(&dest, |out| {
             io::copy(&mut fs::File::open(src)?, out)?;
             Ok(())
         })?;
-        Ok(true)
+        Ok(Some(parent.to_string_lossy().into_owned()))
     })
     .await
 }

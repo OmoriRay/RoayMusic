@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core'
-import { notify, session, win } from './store'
+import { notify, patch, session, win } from './store'
 import { Icon, Tool } from './ui'
 
 interface Report {
@@ -265,7 +265,11 @@ export function Spectrum({path}:{path:string}) {
     setSaving(true)
     setStatus('')
     try {
-      if (await invoke<boolean>('save_spectrogram',{srcPngPath:data!.png})) setStatus('频谱图已保存')
+      const dir = await invoke<string | null>('save_spectrogram',{srcPngPath:data!.png,defaultDir:session.get().exportDir})
+      if (dir) {
+        patch({ exportDir: dir })
+        setStatus('频谱图已保存')
+      }
     } catch (e) { setStatus(String(e)) } finally { setSaving(false) }
   }
   return <div className="spectrum">

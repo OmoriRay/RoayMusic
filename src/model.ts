@@ -97,6 +97,7 @@ export interface Session {
   bilingual: boolean
   tray: boolean
   toolsDir: string | null
+  exportDir: string | null
   aucdEnabled: boolean
 }
 export const initial: Session = {
@@ -107,7 +108,7 @@ export const initial: Session = {
   favorites: [], mode: 'list', volume: .8, muted: false, last: null,
   position: 0, pane: true, likedOnly: false, folderView: false, activeFolder: null,
   light: false, intensity: 95, font: 32, blur: true, lyricBlurRange: 28, bilingual: true, tray: true,
-  toolsDir: null, aucdEnabled: true
+  toolsDir: null, exportDir: null, aucdEnabled: true
 }
 export function restoreSession(prefs: Partial<Session> | null): Session {
   return { ...initial, ...prefs, hotkeys:{ ...initial.hotkeys, ...prefs?.hotkeys } }
