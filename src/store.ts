@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { restoreSession, type Action, type OutputStatus, adjacent, empty, folderFilter, initial, merge, reconcile, removeFolder, removeTrack as dropTrack, restoreLibrary, scanPaths, sortTracks,
+import { restoreSession, type Action, type OutputStatus, adjacent, empty, folderFilter, initial, merge, reconcile, removeFileDir, removeFolder, removeTrack as dropTrack, restoreLibrary, scanPaths, sortTracks,
   type Batch, type Library, type Session, type StoredLibrary, type Track } from './model'
 
 function atom<T>(value: T) {
@@ -149,7 +149,7 @@ async function loadModified() {
 
 function updateLibrary(lib: Library, save = true) {
   catalog = lib
-  const enabled = folderFilter(lib.folders)
+  const enabled = folderFilter(lib.folders, lib.disabledDirs)
   const active = lib.tracks.filter(t => enabled(t.path))
   sortTracks(active, session.get())
   tracks = new Map(active.map(t => [t.path, t]))
@@ -191,11 +191,20 @@ export async function saveTrack(path: string, draft: unknown) {
 export function setFolderEnabled(path: string, enabled: boolean) {
   updateLibrary({ ...catalog, folders: catalog.folders.map(f => f.path === path ? { ...f, enabled } : f) })
 }
+export function setFileDirEnabled(dir: string, enabled: boolean) {
+  const key = dir.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+  const rest = (catalog.disabledDirs ?? []).filter(d => d.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase() !== key)
+  const disabledDirs = enabled ? rest : [...rest, dir]
+  updateLibrary({ ...catalog, ...(disabledDirs.length ? { disabledDirs } : { disabledDirs: undefined }) })
+}
+export function removeFileFolder(dir: string) {
+  updateLibrary(removeFileDir(catalog, dir))
+}
 export async function scan(paths?: string[], autoPlay = false) {
   if (savingTrack) { notify('正在保存歌曲，请稍后再试'); return }
   if (scanning.get() !== null) { notify('正在扫描，请稍后再试'); return }
-  const { folders } = catalog
-  const roots = paths ? paths.filter(folderFilter(folders)) : scanPaths(catalog)
+  const { folders, disabledDirs } = catalog
+  const roots = paths ? paths.filter(folderFilter(folders, disabledDirs)) : scanPaths(catalog)
   if (!roots.length) { notify('请先在设置中启用音乐文件夹'); return }
   scanning.set(0)
   try {

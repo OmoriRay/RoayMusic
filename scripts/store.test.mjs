@@ -282,5 +282,13 @@ test('dropping an audio file adds and immediately plays it, unsupported files no
   assert.equal(s.library.get().files.includes(droppedPath), false)
   assert.equal(s.library.get().tracks.some(t => t.path === droppedPath), false)
   assert.equal(s.message.get(), '已从列表移除')
+  // Dropping two files from the same folder groups into one toggleable/removable file-folder entry
+  await s.scan([droppedPath], true)
+  s.setFileDirEnabled('C:\\Users\\Test\\Desktop', false)
+  assert.equal(s.library.get().tracks.some(t => t.path === droppedPath), false)
+  s.setFileDirEnabled('C:\\Users\\Test\\Desktop', true)
+  assert.equal(s.library.get().tracks.some(t => t.path === droppedPath), true)
+  s.removeFileFolder('C:\\Users\\Test\\Desktop')
+  assert.equal(s.library.get().files.includes(droppedPath), false)
   await new Promise(resolve => setImmediate(resolve))
 })

@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNod
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
-import { actions, initial, shortcut, shortcutLabel, type Action, type OutputMode, type OutputStatus, scanPaths, type Track } from './model'
+import { actions, fileFolders, initial, shortcut, shortcutLabel, type Action, type OutputMode, type OutputStatus, scanPaths, type Track } from './model'
 import { Player, Lyrics } from './Player'
 import { Library } from './Library'
 import { Tool, Icon, Modal } from './ui'
-import { record, recording, hotkeyStatus, bindKey, outputStatus, boot, message, library, win, session, patch, pick, scan, removeRoot, removeTrack, setFolderEnabled, notify, pane, dragging, scanning, transport, mute, volume } from './store'
+import { record, recording, hotkeyStatus, bindKey, outputStatus, boot, message, library, win, session, patch, pick, scan, removeFileFolder, removeRoot, setFileDirEnabled, setFolderEnabled, notify, pane, dragging, scanning, transport, mute, volume } from './store'
 import './style.css'
 
 interface ToolInfo { exe:string, installed:boolean }
@@ -219,11 +219,13 @@ function Settings({ close }: { close: () => void }) {
         </label>
         <Tool disabled={busy!==null} name="delete" size={17} label="移除文件夹" onClick={() => removeRoot(path)}/>
       </div>)}
-      {lib.files.map(path => <div key={path} className="setting folder single-file">
-        <div className="file-entry" title={path}>
-          <Icon name="note" size={16}/><span>{path}</span>
-        </div>
-        <Tool disabled={busy!==null} name="delete" size={17} label="从列表移除" onClick={() => removeTrack(path)}/>
+      {fileFolders(lib).map(({ path, count, enabled }) => <div key={'filedir:' + path} className="setting folder">
+        <label title={path + '（已添加 ' + count + ' 首）'}>
+          <input type="checkbox" checked={enabled} onChange={e => setFileDirEnabled(path, e.target.checked)}/>
+          <Icon name="folder" size={17}/><span>{path}</span>
+        </label>
+        <small className="folder-badge">{count} 首</small>
+        <Tool disabled={busy!==null} name="delete" size={17} label="移除该文件夹下的歌曲" onClick={() => removeFileFolder(path)}/>
       </div>)}
       <div className="setting">
         <button className="text-action" disabled={busy!==null} onClick={pick}><Icon name="plus" size={16}/>添加文件夹</button>

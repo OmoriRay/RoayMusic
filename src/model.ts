@@ -20,6 +20,7 @@ export interface Library {
   files: string[]
   tracks: Track[]
   excluded: string[]
+  disabledDirs?: string[]
 }
 export interface StoredLibrary extends Omit<Library, 'folders'> {
   folders: (string | Folder)[]
@@ -146,17 +147,48 @@ export function restoreLibrary(lib: StoredLibrary): Library {
 }
 
 // An explicitly imported subfolder controls its own subtree.
-export function folderFilter(folders: Folder[]) {
-  if (folders.every(f => f.enabled)) return () => true
+export function folderFilter(folders: Folder[], disabledDirs: string[] = []) {
+  if (folders.every(f => f.enabled) && !disabledDirs.length) return () => true
+  const disabled = new Set(disabledDirs.map(pathKey))
   const roots = folders.map(f => ({ ...f, path:pathKey(f.path) })).sort((a,b) => b.path.length - a.path.length)
   return (path: string) => {
     const key = pathKey(path)
-    return roots.find(f => within(key, f.path))?.enabled ?? true
+    const matched = roots.find(f => within(key, f.path))
+    if (matched) return matched.enabled
+    return !disabled.has(pathKey(parentDir(path)))
   }
 }
 
 export function scanPaths(lib: Library) {
-  return [...lib.folders.filter(f => f.enabled).map(f => f.path), ...lib.files.filter(folderFilter(lib.folders))]
+  return [...lib.folders.filter(f => f.enabled).map(f => f.path), ...lib.files.filter(folderFilter(lib.folders, lib.disabledDirs))]
+}
+
+export function fileFolders(lib: Library) {
+  const disabled = new Set((lib.disabledDirs ?? []).map(pathKey))
+  const groups = new Map<string, { path: string, count: number, enabled: boolean }>()
+  for (const file of lib.files) {
+    if (lib.folders.some(f => within(pathKey(file), pathKey(f.path)))) continue
+    const dir = parentDir(file)
+    const key = pathKey(dir)
+    const existing = groups.get(key)
+    if (existing) existing.count++
+    else groups.set(key, { path: dir, count: 1, enabled: !disabled.has(key) })
+  }
+  return [...groups.values()]
+}
+
+export function removeFileDir(lib: Library, dir: string): Library {
+  const dirKey = pathKey(dir)
+  const inDir = (p: string) => pathKey(parentDir(p)) === dirKey
+  const files = lib.files.filter(p => !inDir(p))
+  const owned = (p: string) => files.includes(p) || lib.folders.some(f => within(pathKey(p), pathKey(f.path)))
+  const disabledDirs = (lib.disabledDirs ?? []).filter(d => pathKey(d) !== dirKey)
+  return {
+    ...lib, files,
+    tracks: lib.tracks.filter(t => owned(t.path)),
+    excluded: lib.excluded.filter(owned),
+    ...(disabledDirs.length ? { disabledDirs } : { disabledDirs: undefined })
+  }
 }
 
 export function merge(old: Library, batch: Batch, rescan: boolean, scanned = old.folders): Library {
@@ -185,7 +217,9 @@ export function removeTrack(lib: Library, path: string): Library {
   const excluded = underFolder
     ? [...new Set([...lib.excluded, path])]
     : lib.excluded.filter(p => pathKey(p) !== key)
-  return { ...lib, files, tracks, excluded }
+  const activeFileDirs = new Set(files.map(p => pathKey(parentDir(p))))
+  const disabledDirs = (lib.disabledDirs ?? []).filter(d => activeFileDirs.has(pathKey(d)))
+  return { ...lib, files, tracks, excluded, ...(disabledDirs.length ? { disabledDirs } : { disabledDirs: undefined }) }
 }
 
 export function parentDir(path: string): string {
