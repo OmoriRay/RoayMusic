@@ -267,21 +267,52 @@ export function setFileDirEnabled(dir: string, enabled: boolean) {
 export function removeFileFolder(dir: string) {
   updateLibrary(removeFileDir(catalog, dir))
 }
+export async function openExternal(paths: string[]) {
+  if (!paths.length) return
+  const norm = (p: string) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+  const firstKey = norm(paths[0])
+  if (paths.length === 1) {
+    const existing = [...tracks.values()].find(t => norm(t.path) === firstKey)
+    if (existing) {
+      play(existing.path, library.get().tracks)
+      notify('正在播放 · ' + existing.title)
+      return
+    }
+  }
+  // Re-enable disabled folders/file-dirs if the user explicitly opened or dropped a path from them.
+  const openedKeys = paths.map(norm)
+  const openedDirs = new Set(paths.map(p => norm(parentDir(p))))
+  const within = (p: string, dir: string) => p === dir || p.startsWith(dir + '/')
+  const needEnableFolder = catalog.folders.some(f => !f.enabled && openedKeys.some(k => within(k, norm(f.path))))
+  const needEnableFileDir = catalog.disabledDirs?.some(d => openedDirs.has(norm(d))) ?? false
+  if (needEnableFolder || needEnableFileDir) {
+    const folders = needEnableFolder
+      ? catalog.folders.map(f => !f.enabled && openedKeys.some(k => within(k, norm(f.path))) ? { ...f, enabled: true } : f)
+      : catalog.folders
+    const rest = (catalog.disabledDirs ?? []).filter(d => !openedDirs.has(norm(d)))
+    updateLibrary({ ...catalog, folders, ...(rest.length ? { disabledDirs: rest } : { disabledDirs: undefined }) })
+  }
+  await scan(paths, true)
+}
 export async function scan(paths?: string[], autoPlay = false) {
   if (savingTrack) { notify('正在保存歌曲，请稍后再试'); return }
   if (scanning.get() !== null) { notify('正在扫描，请稍后再试'); return }
   const { folders, disabledDirs } = catalog
-  const roots = paths ? paths.filter(folderFilter(folders, disabledDirs)) : scanPaths(catalog)
+  const roots = paths ? (autoPlay ? paths : paths.filter(folderFilter(folders, disabledDirs))) : scanPaths(catalog)
   if (!roots.length) { notify('请先在设置中启用音乐文件夹'); return }
   scanning.set(0)
   try {
     const disabled = folders.filter(f => !f.enabled).map(f => f.path)
     const batch = await invoke<Batch>('scan', { paths:roots, disabled })
-    batch.files = batch.files.filter(path => batch.tracks.some(t => t.path === path) || batch.failed.includes(path))
+    const norm = (p: string) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+    const trackKeys = new Set(batch.tracks.map(t => norm(t.path)))
+    const failedKeys = new Set(batch.failed.map(norm))
+    batch.files = batch.files.filter(path => trackKeys.has(norm(path)) || failedKeys.has(norm(path)))
     updateLibrary(merge(catalog, batch, !paths, folders))
     if (paths) pane.set(true)
-    const dropped = autoPlay && batch.files.length > 0
-      ? batch.tracks.find(t => batch.files.includes(t.path))
+    const fileKeys = new Set(batch.files.map(norm))
+    const dropped = autoPlay
+      ? (batch.tracks.find(t => fileKeys.has(norm(t.path))) ?? batch.tracks[0])
       : undefined
     if (dropped) {
       if (session.get().likedOnly || session.get().folderView) patch({ likedOnly: false, folderView: false, activeFolder: null })
@@ -400,13 +431,14 @@ export async function boot() {
     listen<string>('transport', e => transport(e.payload)),
     listen<number>('seek', e => seek(e.payload)),
     listen<number>('scanning', e => scanning.set(e.payload)),
+    listen<string[]>('open-files', e => { if (e.payload.length) void openExternal(e.payload) }),
     listen('restore', () => document.getElementById('stage')?.animate([
       { transform: 'translateY(12px) scale(.978)', opacity: .25 },
       { transform: 'translateY(0) scale(1)', opacity: 1 }
     ], { duration: 430, easing: 'cubic-bezier(.17,.86,.24,1)' })),
     getCurrentWebview().onDragDropEvent(({ payload }) => {
       dragging.set(payload.type === 'enter' || payload.type === 'over')
-      if (payload.type === 'drop') void scan(payload.paths, true)
+      if (payload.type === 'drop') void openExternal(payload.paths)
     }),
     win.onCloseRequested(e => {
       e.preventDefault()
@@ -420,6 +452,8 @@ export async function boot() {
   await control('SetMuted', session.get().muted)
   await Promise.all([configureOutput(),configureKeys()])
   initialized = true
-  void pruneLibrary(true)
+  const pending = await invoke<string[] | undefined>('take_pending_open').catch(() => undefined)
+  if (pending?.length) void openExternal(pending).finally(() => void pruneLibrary(true))
+  else void pruneLibrary(true)
   window.addEventListener?.('focus', () => { void pruneLibrary() })
 }

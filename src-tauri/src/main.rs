@@ -17,7 +17,13 @@ mod storage;
 mod sylt;
 mod tags;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -27,6 +33,41 @@ use tauri_plugin_dialog::DialogExt;
 
 static READY: AtomicBool = AtomicBool::new(false);
 static MINIMIZED: AtomicBool = AtomicBool::new(false);
+
+#[derive(Default)]
+struct PendingOpen(Mutex<Vec<String>>);
+
+fn extract_open_paths(args: &[String], cwd: Option<&Path>) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in args {
+        let trimmed = raw.trim().trim_matches('"');
+        if trimmed.is_empty() {
+            continue;
+        }
+        let candidate = PathBuf::from(trimmed);
+        let resolved = if candidate.is_absolute() {
+            candidate
+        } else if let Some(base) = cwd {
+            base.join(candidate)
+        } else if let Ok(dir) = std::env::current_dir() {
+            dir.join(candidate)
+        } else {
+            candidate
+        };
+        if !resolved.exists() {
+            continue;
+        }
+        if resolved.is_dir() || (resolved.is_file() && library::is_audio(&resolved)) {
+            out.push(resolved.to_string_lossy().into_owned());
+        }
+    }
+    out
+}
+
+#[tauri::command]
+fn take_pending_open(pending: tauri::State<'_, PendingOpen>) -> Vec<String> {
+    std::mem::take(&mut *pending.0.lock().unwrap_or_else(|e| e.into_inner()))
+}
 
 #[cfg(windows)]
 fn rounded_corners(app: &AppHandle) -> tauri::Result<()> {
@@ -191,6 +232,9 @@ fn main() -> anyhow::Result<()> {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir);
     }
 
+    let startup_args: Vec<String> = std::env::args().skip(1).collect();
+    let initial_open = extract_open_paths(&startup_args, None);
+
     // Build the configured window after setting its data directory and asset scope.
     let mut context = tauri::generate_context!();
     let main = context
@@ -203,8 +247,22 @@ fn main() -> anyhow::Result<()> {
     main.create = false;
     let main = main.clone();
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            report(visibility(app, false))
+        .manage(PendingOpen(Mutex::new(initial_open)))
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            report(visibility(app, false));
+            let paths = extract_open_paths(argv.get(1..).unwrap_or(&[]), Some(Path::new(&cwd)));
+            if paths.is_empty() {
+                return;
+            }
+            if READY.load(Ordering::Acquire) {
+                report(app.emit("open-files", paths));
+            } else {
+                app.state::<PendingOpen>()
+                    .0
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .extend(paths);
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
@@ -258,6 +316,7 @@ fn main() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             ready,
             quit,
+            take_pending_open,
             pick_folder,
             reveal,
             analysis_cache::analyze_track,
@@ -299,4 +358,32 @@ fn main() -> anyhow::Result<()> {
             }
         });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_open_paths_filters_flags_and_resolves_relative_audio() -> anyhow::Result<()> {
+        let root = std::env::temp_dir().join(format!("aura-open-args-{}", std::process::id()));
+        std::fs::create_dir_all(&root)?;
+        let wav = root.join("demo.wav");
+        let txt = root.join("note.txt");
+        std::fs::write(&wav, b"")?;
+        std::fs::write(&txt, b"")?;
+        let args = vec![
+            "--flag".into(),
+            format!("\"{}\"", wav.display()),
+            "demo.wav".into(),
+            txt.to_string_lossy().into_owned(),
+            root.join("missing.flac").to_string_lossy().into_owned(),
+        ];
+        let found = extract_open_paths(&args, Some(&root));
+        assert_eq!(found, vec![wav.to_string_lossy().into_owned(), wav.to_string_lossy().into_owned()]);
+        std::fs::remove_file(wav)?;
+        std::fs::remove_file(txt)?;
+        std::fs::remove_dir(root)?;
+        Ok(())
+    }
 }

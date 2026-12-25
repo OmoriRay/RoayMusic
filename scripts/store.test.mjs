@@ -328,3 +328,35 @@ test('pruneLibrary and refreshLibrary automatically clear deleted folders and tr
   assert.deepEqual(s.library.get().tracks, [])
   await new Promise(resolve => setImmediate(resolve))
 })
+
+test('cold-start pending files and warm single-instance open-files events play immediately', async t => {
+  setup(t)
+  const commands = []
+  const coldPath = 'C:\\Desktop\\cold.wav'
+  const warmPath = 'C:\\Desktop\\warm.wav'
+  const coldTrack = { path: coldPath, title: 'Cold Song', artist: '', album: '', duration: 15000, number: 0, format: 'WAV', bitrate: 1411, cover: null, colors: [] }
+  const warmTrack = { path: warmPath, title: 'Warm Song', artist: '', album: '', duration: 15000, number: 0, format: 'WAV', bitrate: 1411, cover: null, colors: [] }
+  mockIPC((name, args) => {
+    if (name === 'load') return args.library ? lib : { last: 'a' }
+    if (name === 'control') commands.push(args.command)
+    if (name === 'save' || name === 'configure_hotkeys') return {}
+    if (name === 'take_pending_open') return [coldPath]
+    if (name === 'scan') {
+      const track = args.paths[0] === coldPath ? coldTrack : warmTrack
+      return { folders: [], files: [track.path], tracks: [track], failed: [], missing: [], warnings: [] }
+    }
+  }, { shouldMockEvents: true })
+  const s = await import('../src/store.ts?open-external')
+  await s.boot()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(commands.at(-1).type, 'PlayTrack')
+  assert.equal(commands.at(-1).value.track.path, coldPath)
+  await emit('open-files', [warmPath])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(commands.at(-1).type, 'PlayTrack')
+  assert.equal(commands.at(-1).value.track.path, warmPath)
+  // Opening an already-loaded track plays directly without re-scanning
+  await emit('open-files', [coldPath.toLowerCase()])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(commands.at(-1).value.track.path, coldPath)
+})
