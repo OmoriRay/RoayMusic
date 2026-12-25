@@ -28,7 +28,13 @@ export interface StoredLibrary extends Omit<Library, 'folders'> {
 export interface Batch extends Omit<Library, 'excluded' | 'folders'> {
   folders: string[]
   failed: string[]
+  missing?: string[]
   warnings: string[]
+}
+export interface MissingReport {
+  folders: string[]
+  files: string[]
+  tracks: string[]
 }
 export const sortLabels = {
   title:'歌名', artist:'艺术家', album:'专辑', duration:'时长', quality:'格式 / 码率', modified:'修改时间'
@@ -192,15 +198,92 @@ export function removeFileDir(lib: Library, dir: string): Library {
 }
 
 export function merge(old: Library, batch: Batch, rescan: boolean, scanned = old.folders): Library {
-  const folders = foldersFrom([...old.folders, ...batch.folders])
-  const files = [...new Set([...old.files, ...batch.files])]
-  const excluded = old.excluded.filter(path => !batch.files.includes(path))
-  const enabled = folderFilter(scanned)
+  const missing = (batch.missing ?? []).map(pathKey)
+  const isMissing = (p: string) => missing.some(m => within(pathKey(p), m))
+  const folders = foldersFrom([...old.folders, ...batch.folders]).filter(f => !isMissing(f.path))
+  const files = [...new Set([...old.files, ...batch.files])].filter(p => !isMissing(p))
+  const excluded = old.excluded.filter(path => !batch.files.includes(path) && !isMissing(path))
+  const enabled = folderFilter(scanned, old.disabledDirs)
   const failed = batch.failed.map(pathKey)
-  const keep = old.tracks.filter(t => !rescan || !enabled(t.path) || failed.some(p => within(pathKey(t.path), p)))
+  const keep = old.tracks.filter(t => !isMissing(t.path) && (!rescan || !enabled(t.path) || failed.some(p => within(pathKey(t.path), p))))
   const tracks = new Map(keep.map(t => [t.path, t]))
   for (const t of batch.tracks) if (!excluded.includes(t.path)) tracks.set(t.path, t)
-  return { folders, files, excluded, tracks: Array.from(tracks.values()) }
+  const activeFileDirs = new Set(files.map(p => pathKey(parentDir(p))))
+  const disabledDirs = (old.disabledDirs ?? []).filter(d => activeFileDirs.has(pathKey(d)))
+  return { folders, files, excluded, tracks: Array.from(tracks.values()), ...(disabledDirs.length ? { disabledDirs } : {}) }
+}
+
+export function pruneMissing(lib: Library, report: MissingReport): Library {
+  if (!report.folders.length && !report.files.length && !report.tracks.length) return lib
+  const goneFolders = report.folders.map(pathKey)
+  const goneFolderSet = new Set(goneFolders)
+  const goneFiles = new Set(report.files.map(pathKey))
+  const goneTracks = new Set(report.tracks.map(pathKey))
+  const underGoneFolder = (p: string) => goneFolders.some(f => within(pathKey(p), f))
+  const folders = lib.folders.filter(f => !goneFolderSet.has(pathKey(f.path)))
+  const files = lib.files.filter(p => !goneFiles.has(pathKey(p)) && !underGoneFolder(p))
+  const tracks = lib.tracks.filter(t => !goneTracks.has(pathKey(t.path)) && !underGoneFolder(t.path))
+  const owned = (p: string) => files.includes(p) || folders.some(f => within(pathKey(p), pathKey(f.path)))
+  const excluded = lib.excluded.filter(p => !goneTracks.has(pathKey(p)) && owned(p))
+  const activeFileDirs = new Set(files.map(p => pathKey(parentDir(p))))
+  const disabledDirs = (lib.disabledDirs ?? []).filter(d => activeFileDirs.has(pathKey(d)))
+  if (
+    folders.length === lib.folders.length &&
+    files.length === lib.files.length &&
+    tracks.length === lib.tracks.length &&
+    excluded.length === lib.excluded.length &&
+    disabledDirs.length === (lib.disabledDirs?.length ?? 0)
+  ) return lib
+  return { folders, files, tracks, excluded, ...(disabledDirs.length ? { disabledDirs } : {}) }
+}
+
+export function removeFolderGroup(lib: Library, dir: string): Library {
+  const dirKey = pathKey(dir)
+  const inDir = (p: string) => pathKey(parentDir(p)) === dirKey
+  const exactFolder = lib.folders.find(f => pathKey(f.path) === dirKey)
+  const hasSubdirTracks = lib.tracks.some(t => {
+    const pd = pathKey(parentDir(t.path))
+    return pd !== dirKey && within(pd, dirKey)
+  })
+  if (exactFolder && !hasSubdirTracks) {
+    const folders = lib.folders.filter(f => pathKey(f.path) !== dirKey)
+    const files = lib.files.filter(p => !inDir(p))
+    const owned = (p: string) => files.includes(p) || folders.some(f => within(pathKey(p), pathKey(f.path)))
+    const activeFileDirs = new Set(files.map(p => pathKey(parentDir(p))))
+    const disabledDirs = (lib.disabledDirs ?? []).filter(d => activeFileDirs.has(pathKey(d)))
+    return {
+      folders, files,
+      tracks: lib.tracks.filter(t => owned(t.path)),
+      excluded: lib.excluded.filter(owned),
+      ...(disabledDirs.length ? { disabledDirs } : {})
+    }
+  }
+  const removed = lib.tracks.filter(t => inDir(t.path))
+  const files = lib.files.filter(p => !inDir(p))
+  const tracks = lib.tracks.filter(t => !inDir(t.path))
+  const extraExcluded = removed
+    .filter(t => lib.folders.some(f => within(pathKey(t.path), pathKey(f.path))))
+    .map(t => t.path)
+  const excluded = [...new Set([...lib.excluded, ...extraExcluded])]
+  const activeFileDirs = new Set(files.map(p => pathKey(parentDir(p))))
+  const disabledDirs = (lib.disabledDirs ?? []).filter(d => activeFileDirs.has(pathKey(d)))
+  return { ...lib, files, tracks, excluded, ...(disabledDirs.length ? { disabledDirs } : {}) }
+}
+
+export function mergeFolderRescan(lib: Library, dir: string, batch: Batch, recursive = false): Library {
+  const dirKey = pathKey(dir)
+  const missing = (batch.missing ?? []).map(pathKey)
+  const isMissing = (p: string) => missing.some(m => within(pathKey(p), m))
+  const failed = batch.failed.map(pathKey)
+  const inScope = (p: string) => recursive ? within(pathKey(p), dirKey) : pathKey(parentDir(p)) === dirKey
+  const folders = lib.folders.filter(f => !isMissing(f.path))
+  const files = lib.files.filter(p => !isMissing(p))
+  const keep = lib.tracks.filter(t => !isMissing(t.path) && (!inScope(t.path) || failed.some(p => within(pathKey(t.path), p))))
+  const map = new Map(keep.map(t => [t.path, t]))
+  for (const t of batch.tracks) if (!lib.excluded.includes(t.path)) map.set(t.path, t)
+  const activeFileDirs = new Set(files.map(p => pathKey(parentDir(p))))
+  const disabledDirs = (lib.disabledDirs ?? []).filter(d => activeFileDirs.has(pathKey(d)))
+  return { folders, files, excluded: lib.excluded.filter(p => !isMissing(p)), tracks: Array.from(map.values()), ...(disabledDirs.length ? { disabledDirs } : {}) }
 }
 
 export function removeFolder(lib: Library, folder: string): Library {

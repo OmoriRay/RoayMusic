@@ -6,7 +6,7 @@ import { actions, fileFolders, initial, shortcut, shortcutLabel, type Action, ty
 import { Player, Lyrics } from './Player'
 import { Library } from './Library'
 import { Tool, Icon, Modal } from './ui'
-import { record, recording, hotkeyStatus, bindKey, outputStatus, boot, message, library, win, session, patch, pick, scan, removeFileFolder, removeRoot, setFileDirEnabled, setFolderEnabled, notify, pane, dragging, scanning, transport, mute, volume } from './store'
+import { record, recording, hotkeyStatus, bindKey, outputStatus, boot, message, library, win, session, patch, pick, refreshLibrary, removeFileFolder, removeRoot, setFileDirEnabled, setFolderEnabled, notify, pane, dragging, scanning, transport, mute, volume } from './store'
 import './style.css'
 
 interface ToolInfo { exe:string, installed:boolean }
@@ -229,7 +229,7 @@ function Settings({ close }: { close: () => void }) {
       </div>)}
       <div className="setting">
         <button className="text-action" disabled={busy!==null} onClick={pick}><Icon name="plus" size={16}/>添加文件夹</button>
-        <button className="text-action" disabled={busy!==null || !scanPaths(lib).length} onClick={() => scan()}>
+        <button className="text-action" disabled={busy!==null || !scanPaths(lib).length} onClick={() => refreshLibrary()}>
           <Icon name="repeat" size={16}/>{busy===null?'重新扫描资料库':'扫描中 · '+busy}</button>
       </div>
     </div>
@@ -323,6 +323,11 @@ function App() {
   },[s.globalHotkeys])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.key === 'F5') {
+        e.preventDefault()
+        if (!document.querySelector('dialog[open]') && !recording.get() && !e.repeat) void refreshLibrary()
+        return
+      }
       if (document.querySelector('dialog[open]') || (e.target as HTMLElement).closest('input,textarea,select,button,[role="button"]') || e.repeat) return
       if (e.code === 'Space') { e.preventDefault(); transport('toggle') }
       if (e.ctrlKey && e.code === 'ArrowRight') transport('next')

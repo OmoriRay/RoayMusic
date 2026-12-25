@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { restoreSession, type Action, type OutputStatus, adjacent, empty, folderFilter, initial, merge, reconcile, removeFileDir, removeFolder, removeTrack as dropTrack, restoreLibrary, scanPaths, sortTracks,
+import { restoreSession, type Action, type MissingReport, type OutputStatus, adjacent, empty, folderFilter, initial, merge, mergeFolderRescan, parentDir, pruneMissing, reconcile, removeFileDir, removeFolder, removeFolderGroup, removeTrack as dropTrack, restoreLibrary, scanPaths, sortTracks,
   type Batch, type Library, type Session, type StoredLibrary, type Track } from './model'
 
 function atom<T>(value: T) {
@@ -175,6 +175,73 @@ export function removeRoot(folder: string) { updateLibrary(removeFolder(catalog,
 export function removeTrack(path: string) {
   updateLibrary(dropTrack(catalog, path))
   notify('已从列表移除')
+}
+export function removeFolderView(dir: string) {
+  updateLibrary(removeFolderGroup(catalog, dir))
+  notify('已从列表移除')
+}
+let pruning = false
+let lastPrune = 0
+export async function pruneLibrary(force = false): Promise<number> {
+  if (pruning || savingTrack || scanning.get() !== null) return 0
+  if (!catalog.folders.length && !catalog.files.length && !catalog.tracks.length) return 0
+  const now = performance.now()
+  if (!force && now - lastPrune < 1500) return 0
+  pruning = true
+  lastPrune = now
+  try {
+    const snapshot = catalog
+    const report = await invoke<MissingReport | undefined>('prune_missing', {
+      folders: snapshot.folders.map(f => f.path),
+      files: snapshot.files,
+      tracks: snapshot.tracks.map(t => t.path)
+    })
+    if (!report) return 0
+    const next = pruneMissing(catalog, report)
+    if (next === catalog) return 0
+    const removed = catalog.tracks.length - next.tracks.length
+    updateLibrary(next)
+    return Math.max(removed, (catalog.folders.length - next.folders.length) + (catalog.files.length - next.files.length) > 0 ? 1 : 0)
+  } catch {
+    return 0
+  } finally {
+    pruning = false
+  }
+}
+export async function refreshLibrary() {
+  if (savingTrack) { notify('正在保存歌曲，请稍后再试'); return }
+  if (scanning.get() !== null) { notify('正在扫描，请稍后再试'); return }
+  const removed = await pruneLibrary(true)
+  const roots = scanPaths(catalog)
+  if (!roots.length) {
+    notify(removed > 0 ? '已刷新资料库 · 清理已删除项目' : '请先在设置中启用音乐文件夹')
+    return
+  }
+  await scan()
+}
+export async function rescanFolder(dir: string) {
+  if (savingTrack) { notify('正在保存歌曲，请稍后再试'); return }
+  if (scanning.get() !== null) { notify('正在扫描，请稍后再试'); return }
+  await pruneLibrary(true)
+  const dirKey = dir.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+  const underRoot = catalog.folders.some(f => {
+    const fk = f.path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+    return f.enabled && (dirKey === fk || dirKey.startsWith(fk + '/'))
+  })
+  const dirFiles = catalog.files.filter(p => parentDir(p).replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase() === dirKey)
+  const targets = underRoot ? [dir] : dirFiles
+  if (!targets.length) {
+    notify('该文件夹已不存在，已从列表移除')
+    return
+  }
+  scanning.set(0)
+  try {
+    const disabled = catalog.folders.filter(f => !f.enabled).map(f => f.path)
+    const batch = await invoke<Batch>('scan', { paths: targets, disabled })
+    updateLibrary(mergeFolderRescan(catalog, dir, batch, underRoot))
+    const suffix = batch.warnings.length ? ' · ' + batch.warnings.length + ' 个问题，' + batch.warnings[0] : ''
+    notify((batch.tracks.length ? '已刷新 · ' + batch.tracks.length + ' 首歌曲' : '该文件夹已无音频文件') + suffix)
+  } catch (e) { notify(e) } finally { scanning.set(null) }
 }
 export async function saveTrack(path: string, draft: unknown) {
   if (scanning.get() !== null) throw new Error('正在扫描，请稍后保存')
@@ -353,4 +420,6 @@ export async function boot() {
   await control('SetMuted', session.get().muted)
   await Promise.all([configureOutput(),configureKeys()])
   initialized = true
+  void pruneLibrary(true)
+  window.addEventListener?.('focus', () => { void pruneLibrary() })
 }

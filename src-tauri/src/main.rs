@@ -130,15 +130,19 @@ async fn pick_folder(app: AppHandle, tools: Option<bool>) -> Result<Option<Strin
 
 #[tauri::command]
 fn reveal(path: String) -> Result<(), String> {
-    let file = std::path::Path::new(&path);
-    if !file.is_absolute() || !file.is_file() {
-        return Err("文件不存在".into());
+    let target = std::path::Path::new(&path);
+    if !target.is_absolute() {
+        return Err("路径无效".into());
     }
-    std::process::Command::new("explorer.exe")
-        .args(["/select,", &path])
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    let mut cmd = std::process::Command::new("explorer.exe");
+    if target.is_file() {
+        cmd.args(["/select,", &path]);
+    } else if target.is_dir() {
+        cmd.arg(&path);
+    } else {
+        return Err("路径不存在".into());
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
@@ -266,6 +270,7 @@ fn main() -> anyhow::Result<()> {
             storage::load,
             storage::save,
             library::scan,
+            library::prune_missing,
             library::modification_times,
             library::lyrics,
             details::track_details,

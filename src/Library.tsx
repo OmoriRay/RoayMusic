@@ -2,11 +2,11 @@ import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState
 import { createPortal } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
 import { type Track, clock, dirName, parentDir, scanPaths, sortLabels } from './model'
-import { library, session, favorite, play, playing, enqueue, pick, notify, scanning, patch, removeTrack } from './store'
+import { library, session, favorite, play, playing, enqueue, pick, notify, scanning, patch, pruneLibrary, removeTrack, removeFolderView, rescanFolder } from './store'
 import { Artwork, FallbackArt, Icon, Tool, Marquee } from './ui'
 import { TrackDetails } from './TrackDetails'
 
-type Menu = { path: string, x: number, y: number }
+type Menu = { kind: 'track', path: string, x: number, y: number } | { kind: 'folder', dir: string, x: number, y: number }
 const rowHeight = 68
 
 function TrackList({ tracks, open, locate, handled, searching }: {
@@ -58,7 +58,7 @@ function TrackList({ tracks, open, locate, handled, searching }: {
           onMouseEnter={() => hover(t.path)} onMouseLeave={() => hover('')}
           onClick={() => select(t.path)} onDoubleClick={() => play(t.path,tracks)}
           onKeyDown={e => { if (e.key==='Enter' && e.target === e.currentTarget) play(t.path,tracks) }}
-          onContextMenu={e => { e.preventDefault(); open({ path:t.path,x:e.clientX,y:e.clientY }) }}>
+          onContextMenu={e => { e.preventDefault(); open({ kind: 'track', path:t.path,x:e.clientX,y:e.clientY }) }}>
           <div className="art-small"><Artwork track={t}/>
             {current && <span className={'equalizer ' + (active ? '' : 'paused')}><i/><i/><i/><i/></span>}
           </div>
@@ -216,7 +216,8 @@ export function Library() {
   }, [])
   const empty = !lib.tracks.length
   const inactive = empty && lib.folders.length > 0 && !scanPaths(lib).length
-  const t = menu && byPath.get(menu.path)
+  const t = menu?.kind === 'track' ? byPath.get(menu.path) : undefined
+  const f = menu?.kind === 'folder' ? folderGroups.find(g => g.dir === menu.dir) : undefined
   const showingFolderList = folderView && !currentGroup
   return <section className="library glass">
     <div className="toolbar">
@@ -253,7 +254,8 @@ export function Library() {
         const lead = g.tracks.find(item => item.cover) ?? g.tracks[0]
         return <div key={g.dir} className="folder-card" role="button" tabIndex={0}
           onClick={() => { patch({ activeFolder: g.dir }); setQuery(''); setLocate(0) }}
-          onKeyDown={e => { if (e.key === 'Enter' && e.target === e.currentTarget) { patch({ activeFolder: g.dir }); setQuery(''); setLocate(0) } }}>
+          onKeyDown={e => { if (e.key === 'Enter' && e.target === e.currentTarget) { patch({ activeFolder: g.dir }); setQuery(''); setLocate(0) } }}
+          onContextMenu={e => { e.preventDefault(); setMenu({ kind: 'folder', dir: g.dir, x: e.clientX, y: e.clientY }) }}>
           <div className="folder-art">
             {lead?.cover ? <Artwork track={lead}/> : <FallbackArt seed={g.dir} variant="folder"/>}
             <span className="folder-count">{g.tracks.length} 首</span>
@@ -282,19 +284,29 @@ export function Library() {
           empty ? 'FLAC · ALAC · WAV · MP3 · AAC · OGG · OPUS' : '点击歌曲旁的爱心收藏'}</span>
         {empty && !q && <button className="pill primary" disabled={busy !== null} onClick={pick}><Icon name="folder" size={18}/>添加音乐文件夹</button>}
       </div>}
-    {menu && t && createPortal(<div className="backdrop" onClick={() => setMenu(undefined)} onContextMenu={() => setMenu(undefined)}>
+    {menu && (t || f) && createPortal(<div className="backdrop" onClick={() => setMenu(undefined)} onContextMenu={() => setMenu(undefined)}>
       <div className="context glass" style={{ left:menu.x, top:menu.y }} ref={el => {
         if (!el) return
         el.style.left = Math.min(menu.x,innerWidth-el.offsetWidth-10)+'px'
         el.style.top = Math.min(menu.y,innerHeight-el.offsetHeight-10)+'px'
       }}>
-        <button onClick={() => play(t.path,tracks)}><Icon name="play"/>播放</button>
-        <button onClick={() => enqueue(t.path)}><Icon name="later"/>下一首播放</button>
-        <hr/>
-        <button onClick={() => invoke('reveal',{path:t.path}).catch(notify)}><Icon name="folder"/>在文件夹中打开</button>
-        <button onClick={() => setDetails({ tracks,index:tracks.indexOf(t) })}><Icon name="info"/>详细信息</button>
-        <hr/>
-        <button className="danger" onClick={() => removeTrack(t.path)}><Icon name="delete"/>从列表移除</button>
+        {t && <>
+          <button onClick={() => play(t.path,tracks)}><Icon name="play"/>播放</button>
+          <button onClick={() => enqueue(t.path)}><Icon name="later"/>下一首播放</button>
+          <hr/>
+          <button onClick={() => invoke('reveal',{path:t.path}).catch(notify)}><Icon name="folder"/>在文件夹中打开</button>
+          <button onClick={() => setDetails({ tracks,index:tracks.indexOf(t) })}><Icon name="info"/>详细信息</button>
+          <hr/>
+          <button className="danger" onClick={() => removeTrack(t.path)}><Icon name="delete"/>从列表移除</button>
+        </>}
+        {f && <>
+          <button onClick={() => play(f.tracks[0].path, f.tracks)}><Icon name="play"/>播放</button>
+          <button onClick={() => void rescanFolder(f.dir)}><Icon name="repeat"/>重新扫描</button>
+          <hr/>
+          <button onClick={() => invoke('reveal',{path:f.dir}).catch(e => { notify(e); void pruneLibrary(true) })}><Icon name="folder"/>在文件夹中打开</button>
+          <hr/>
+          <button className="danger" onClick={() => removeFolderView(f.dir)}><Icon name="delete"/>从列表移除</button>
+        </>}
       </div>
     </div>, document.body)}
     {details && createPortal(<TrackDetails {...details} byPath={byPath} close={() => setDetails(undefined)}/>, document.body)}

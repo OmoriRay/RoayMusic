@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { restoreSession, shortcut, shortcutLabel, parseLyrics, initial, empty, adjacent, merge, removeFolder, reconcile, restoreLibrary, sortTracks,
+import { restoreSession, shortcut, shortcutLabel, parseLyrics, initial, empty, adjacent, merge, pruneMissing, removeFolder, removeFolderGroup, reconcile, restoreLibrary, sortTracks,
   folderFilter, scanPaths, edgeDepth } from '../src/model.ts'
 
 test('six library orders, numeric titles, format then bitrate and missing dates last', () => {
@@ -119,4 +119,73 @@ test('recording normalizes modifiers, media keys and virtual keys', () => {
   assert.equal(shortcutLabel(shortcut({ctrlKey:true,keyCode:175})),'Ctrl + 🔊 音量+')
   assert.equal(shortcutLabel('VolumeMute'),'🔇 静音')
   assert.equal(shortcutLabel(''),'')
+})
+
+test('pruneMissing and merge drop deleted folders, standalone files and tracks cleanly', () => {
+  const lib = restoreLibrary({
+    folders: ['D:\\Music', 'C:\\Users\\Me\\Desktop\\Gone'],
+    files: ['C:\\Users\\Me\\Desktop\\Split\\a.wav', 'C:\\Users\\Me\\Desktop\\Split\\b.wav'],
+    tracks: [
+      'D:\\Music\\ok.flac',
+      'C:\\Users\\Me\\Desktop\\Gone\\old.mp3',
+      'C:\\Users\\Me\\Desktop\\Split\\a.wav',
+      'C:\\Users\\Me\\Desktop\\Split\\b.wav'
+    ].map(path => ({ path })),
+    excluded: ['C:\\Users\\Me\\Desktop\\Gone\\skip.mp3'],
+    disabledDirs: ['C:\\Users\\Me\\Desktop\\Split']
+  })
+  assert.equal(pruneMissing(lib, { folders: [], files: [], tracks: [] }), lib)
+  const pruned = pruneMissing(lib, {
+    folders: ['C:\\Users\\Me\\Desktop\\Gone'],
+    files: ['C:\\Users\\Me\\Desktop\\Split\\a.wav', 'C:\\Users\\Me\\Desktop\\Split\\b.wav'],
+    tracks: [
+      'C:\\Users\\Me\\Desktop\\Gone\\old.mp3',
+      'C:\\Users\\Me\\Desktop\\Split\\a.wav',
+      'C:\\Users\\Me\\Desktop\\Split\\b.wav'
+    ]
+  })
+  assert.deepEqual(pruned.folders.map(f => f.path), ['D:\\Music'])
+  assert.deepEqual(pruned.files, [])
+  assert.deepEqual(pruned.tracks.map(t => t.path), ['D:\\Music\\ok.flac'])
+  assert.deepEqual(pruned.excluded, [])
+  assert.equal(pruned.disabledDirs, undefined)
+
+  const merged = merge(lib, {
+    folders: ['D:\\Music'],
+    files: [],
+    tracks: [{ path: 'D:\\Music\\ok.flac' }],
+    failed: [],
+    missing: ['C:\\Users\\Me\\Desktop\\Gone', 'C:\\Users\\Me\\Desktop\\Split\\a.wav'],
+    warnings: []
+  }, true)
+  assert.deepEqual(merged.folders.map(f => f.path), ['D:\\Music'])
+  assert.deepEqual(merged.files, ['C:\\Users\\Me\\Desktop\\Split\\b.wav'])
+  assert.deepEqual(merged.disabledDirs, ['C:\\Users\\Me\\Desktop\\Split'])
+})
+
+test('removeFolderGroup handles standalone file folders, top-level roots and subdirectories', () => {
+  const lib = restoreLibrary({
+    folders: ['D:\\Music'],
+    files: ['C:\\Desktop\\Split\\1.wav', 'C:\\Desktop\\Split\\2.wav'],
+    tracks: [
+      'D:\\Music\\root.flac',
+      'D:\\Music\\Sub\\sub.flac',
+      'C:\\Desktop\\Split\\1.wav',
+      'C:\\Desktop\\Split\\2.wav'
+    ].map(path => ({ path })),
+    excluded: []
+  })
+  const afterSplit = removeFolderGroup(lib, 'C:\\Desktop\\Split')
+  assert.deepEqual(afterSplit.files, [])
+  assert.deepEqual(afterSplit.tracks.map(t => t.path), ['D:\\Music\\root.flac', 'D:\\Music\\Sub\\sub.flac'])
+
+  const afterSub = removeFolderGroup(afterSplit, 'D:\\Music\\Sub')
+  assert.deepEqual(afterSub.folders.map(f => f.path), ['D:\\Music'])
+  assert.deepEqual(afterSub.tracks.map(t => t.path), ['D:\\Music\\root.flac'])
+  assert.deepEqual(afterSub.excluded, ['D:\\Music\\Sub\\sub.flac'])
+
+  const afterRoot = removeFolderGroup(afterSub, 'D:\\Music')
+  assert.deepEqual(afterRoot.folders, [])
+  assert.deepEqual(afterRoot.tracks, [])
+  assert.deepEqual(afterRoot.excluded, [])
 })

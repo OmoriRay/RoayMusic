@@ -38,7 +38,47 @@ pub struct Batch {
     files: Vec<String>,
     tracks: Vec<Track>,
     failed: Vec<String>,
+    missing: Vec<String>,
     warnings: Vec<String>,
+}
+
+#[derive(Default, Serialize)]
+pub struct MissingReport {
+    folders: Vec<String>,
+    files: Vec<String>,
+    tracks: Vec<String>,
+}
+
+fn volume_exists(path: &Path) -> bool {
+    path.ancestors().last().is_some_and(Path::exists)
+}
+
+fn is_missing_on_disk(path: &Path) -> bool {
+    !path.exists() && volume_exists(path)
+}
+
+#[tauri::command]
+pub async fn prune_missing(
+    folders: Vec<String>,
+    files: Vec<String>,
+    tracks: Vec<String>,
+) -> Result<MissingReport, String> {
+    tauri::async_runtime::spawn_blocking(move || MissingReport {
+        folders: folders
+            .into_iter()
+            .filter(|p| is_missing_on_disk(Path::new(p)))
+            .collect(),
+        files: files
+            .into_iter()
+            .filter(|p| is_missing_on_disk(Path::new(p)))
+            .collect(),
+        tracks: tracks
+            .into_iter()
+            .filter(|p| is_missing_on_disk(Path::new(p)))
+            .collect(),
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 pub fn is_audio(path: &Path) -> bool {
@@ -206,9 +246,19 @@ fn collect(app: AppHandle, paths: Vec<String>, disabled: Vec<String>) -> Result<
     let mut known = HashMap::new();
     let disabled: HashSet<_> = disabled.iter().map(|p| folder_key(Path::new(p))).collect();
     for root in paths {
-        if Path::new(&root).is_dir() {
+        let root_path = Path::new(&root);
+        if !root_path.exists() {
+            if volume_exists(root_path) {
+                batch.missing.push(root);
+            } else {
+                batch.failed.push(root.clone());
+                batch.warnings.push(format!("{root}: 路径不可用"));
+            }
+            continue;
+        }
+        if root_path.is_dir() {
             batch.folders.push(root.clone());
-        } else if Path::new(&root).is_file() {
+        } else if root_path.is_file() {
             batch.files.push(root.clone());
         }
         for entry in walk_enabled(&root, &disabled) {
@@ -227,9 +277,15 @@ fn collect(app: AppHandle, paths: Vec<String>, disabled: Vec<String>) -> Result<
                     }
                 }
                 Err(e) => {
+                    if e.io_error().is_some_and(|io| io.kind() == ErrorKind::NotFound) {
+                        if let Some(missing) = e.path() {
+                            batch.missing.push(missing.to_string_lossy().into_owned());
+                        }
+                        continue;
+                    }
                     batch.failed.push(
                         e.path()
-                            .unwrap_or(Path::new(&root))
+                            .unwrap_or(root_path)
                             .to_string_lossy()
                             .into_owned(),
                     );
@@ -312,6 +368,18 @@ pub async fn lyrics(path: String) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_detection_distinguishes_deleted_paths_on_mounted_volume() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("aura-missing-{}", std::process::id()));
+        fs::create_dir_all(&root)?;
+        let gone = root.join("deleted_folder");
+        assert!(volume_exists(&gone));
+        assert!(is_missing_on_disk(&gone));
+        assert!(!is_missing_on_disk(&root));
+        fs::remove_dir(root)?;
+        Ok(())
+    }
 
     #[test]
     fn disabled_subtree_is_skipped_during_parent_scan() -> Result<()> {

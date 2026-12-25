@@ -292,3 +292,39 @@ test('dropping an audio file adds and immediately plays it, unsupported files no
   assert.equal(s.library.get().files.includes(droppedPath), false)
   await new Promise(resolve => setImmediate(resolve))
 })
+
+test('pruneLibrary and refreshLibrary automatically clear deleted folders and tracks', async t => {
+  setup(t)
+  const goneFile = 'C:\\Desktop\\Gone\\vocal.wav'
+  const okFile = 'D:\\Music\\keep.flac'
+  let stored = {
+    folders: ['D:\\Music'],
+    files: [goneFile],
+    tracks: [
+      { path: okFile, title: 'Keep', artist: '', album: '', duration: 10000, number: 0, format: 'FLAC', bitrate: 900, cover: null, colors: [] },
+      { path: goneFile, title: 'Gone', artist: '', album: '', duration: 10000, number: 0, format: 'WAV', bitrate: 1411, cover: null, colors: [] }
+    ],
+    excluded: []
+  }
+  let missingFiles = [goneFile]
+  mockIPC((name, args) => {
+    if (name === 'load') return args.library ? stored : { last: goneFile }
+    if (name === 'save') { if (args.library) stored = structuredClone(args.data) }
+    if (name === 'configure_hotkeys' || name === 'control') return {}
+    if (name === 'prune_missing') return { folders: [], files: missingFiles, tracks: missingFiles }
+    if (name === 'scan') return { folders: ['D:\\Music'], files: [], tracks: [stored.tracks[0]], failed: [], missing: [], warnings: [] }
+  }, { shouldMockEvents: true })
+  const s = await import('../src/store.ts?prune')
+  await s.boot()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(s.library.get().files, [])
+  assert.deepEqual(s.library.get().tracks.map(x => x.path), [okFile])
+  assert.equal(s.session.get().last, okFile)
+  missingFiles = []
+  await s.refreshLibrary()
+  assert.match(s.message.get(), /读取 1 首歌曲/)
+  s.removeFolderView('D:\\Music')
+  assert.deepEqual(s.library.get().folders, [])
+  assert.deepEqual(s.library.get().tracks, [])
+  await new Promise(resolve => setImmediate(resolve))
+})
