@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
 import { type Track, clock, dirName, parentDir, scanPaths, sortLabels } from './model'
 import { library, session, favorite, play, playing, enqueue, pick, notify, scanning, patch, removeTrack } from './store'
-import { Artwork, Icon, Tool, Marquee } from './ui'
+import { Artwork, FallbackArt, Icon, Tool, Marquee } from './ui'
 import { TrackDetails } from './TrackDetails'
 
 type Menu = { path: string, x: number, y: number }
@@ -255,7 +255,7 @@ export function Library() {
           onClick={() => { patch({ activeFolder: g.dir }); setQuery(''); setLocate(0) }}
           onKeyDown={e => { if (e.key === 'Enter' && e.target === e.currentTarget) { patch({ activeFolder: g.dir }); setQuery(''); setLocate(0) } }}>
           <div className="folder-art">
-            {lead?.cover ? <Artwork track={lead}/> : <div className="folder-fallback"><Icon name="folder" size={42}/></div>}
+            {lead?.cover ? <Artwork track={lead}/> : <FallbackArt seed={g.dir} variant="folder"/>}
             <span className="folder-count">{g.tracks.length} 首</span>
             <button className="folder-play" aria-label={'播放文件夹 ' + g.name} title="播放全部"
               onClick={e => { e.stopPropagation(); play(g.tracks[0].path, g.tracks) }}>

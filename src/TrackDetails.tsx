@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { clock, type Track } from './model'
 import { onQuit, saveTrack, scanning } from './store'
-import { Icon, Modal, Tool } from './ui'
+import { FallbackArt, Icon, Modal, Tool } from './ui'
 import { Spectrum } from './Spectrum'
 import { advancedRows, append, edits, reservedKey, first, setField, type Cover, type Draft, type Field, type Metadata, type Row } from './trackDraft'
 
@@ -90,7 +90,7 @@ function ArtworkTab({data,draft,change,pick,saveCover}:{
 }) {
   const art = draft.artwork===undefined ? data.cover : draft.artwork
   return <div className="art-inspector">
-    <div className="art-preview">{art ? <CoverPreview art={art}/> : <Icon name="note" size={60}/>}</div>
+    <div className="art-preview">{art ? <CoverPreview art={art}/> : <FallbackArt seed={data.filename} variant="track"/>}</div>
     <div className="inspector-card">
       <h3>专辑封面{draft.artwork!==undefined && <small>{art?'待嵌入':'待删除'}</small>}</h3>
       <Facts items={[

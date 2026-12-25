@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import type { Track } from './model'
 
@@ -75,13 +75,48 @@ export function Marquee({ children, active = true }: { children: string, active?
   return <span className={active ? 'marquee active' : 'marquee'} ref={ref}><span key={children}>{children}</span></span>
 }
 
+const palettes = [
+  ['#4e74c9', '#79c2d0', '#b7d7ff', '#7c6ee6'],
+  ['#7b66cc', '#d484b8', '#f3c4df', '#6086d6'],
+  ['#3c569e', '#6578cc', '#9be2f5', '#8b6fd1'],
+  ['#cc7a8c', '#e6a682', '#ffe0c7', '#a674c4'],
+  ['#398f9e', '#5fa6d6', '#b8f0e4', '#6378cf'],
+  ['#5f68b8', '#9a72c7', '#e0c3fc', '#66a6db'],
+] as const
+
+function paletteIndex(seed: string) {
+  let hash = 2166136261
+  for (let i = 0; i < seed.length; i++) hash = Math.imul(hash ^ seed.charCodeAt(i), 16777619)
+  return (hash >>> 0) % palettes.length
+}
+
+export function FallbackArt({ seed = '', variant = 'folder' }: { seed?: string, variant?: 'folder' | 'track' | 'thumb' }) {
+  const [a, b, c, d] = palettes[paletteIndex(seed)]
+  const style = { '--fa': a, '--fb': b, '--fc': c, '--fd': d } as CSSProperties
+  if (variant === 'thumb') {
+    return <div className="thumb art-fallback" style={style}>
+      <Icon name="note" size={18}/>
+    </div>
+  }
+  return <div className={'art-fallback ' + (variant === 'folder' ? 'folder-art-fallback' : 'detail-art-fallback')} style={style}>
+    <svg className="art-waves" viewBox="0 0 200 200" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M-10 112 C 38 78, 72 146, 118 106 C 154 74, 182 118, 212 96"/>
+      <path d="M-10 124 C 44 150, 88 86, 134 118 C 166 140, 188 102, 212 114"/>
+      <path d="M-10 98 C 32 122, 84 68, 128 96 C 162 118, 186 84, 212 92"/>
+    </svg>
+    <div className="art-emblem">
+      <Icon name="note" size={variant === 'folder' ? 28 : 34}/>
+    </div>
+  </div>
+}
+
 export function Artwork({ track, large = false }: { track?: Track, large?: boolean }) {
   const [bad, setBad] = useState('')
   if (track?.cover && track.cover !== bad)
     return <img className="cover" alt="" draggable={false} src={convertFileSrc(track.cover)} onError={() => setBad(track.cover!)}/>
   return large ? <div className="disc-art">
     <div className="record"><div className="label"><i/><i/><i/><i/><i/></div></div>
-  </div> : <div className="thumb"><Icon name="note" size={19}/></div>
+  </div> : <FallbackArt seed={track?.path || track?.title || ''} variant="thumb"/>
 }
 export function Modal({ close, children, className = '' }: { close: () => void, children: ReactNode, className?: string }) {
   const ref = useRef<HTMLDialogElement>(null)
